@@ -227,6 +227,9 @@ class MenuService {
     List<String>? tags,
     int? preparationTime,
     List<int>? availableWeekdays,
+    // The restaurant's own price (driver pays this). When set, a DB trigger
+    // derives the customer `price` = cost × (1 + markup%).
+    double? costPrice,
   }) async {
     try {
       AppLogger.info('Adding menu item: $name');
@@ -241,6 +244,7 @@ class MenuService {
             'restaurant_id': restaurantId,
             'name': name,
             'price': price,
+            if (costPrice != null) 'cost_price': costPrice,
             'category': category,
             'description': description,
             'image_url': imageUrl,
@@ -280,6 +284,9 @@ class MenuService {
     bool clearHotBitePlusPrice = false,
     List<int>? availableWeekdays,
     bool updateWeekdays = false,
+    // Restaurant's own price (driver pays). A DB trigger re-derives the
+    // customer price = cost × (1 + markup%).
+    double? costPrice,
   }) async {
     try {
       AppLogger.info('Updating menu item: $menuItemId');
@@ -300,6 +307,7 @@ class MenuService {
 
       if (name != null) updateData['name'] = name;
       if (price != null) updateData['price'] = price;
+      if (costPrice != null) updateData['cost_price'] = costPrice;
       if (description != null) updateData['description'] = description;
       if (imageUrl != null) updateData['image_url'] = imageUrl;
       if (isAvailable != null) updateData['is_available'] = isAvailable;

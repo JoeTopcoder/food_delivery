@@ -104,6 +104,10 @@ class MenuItem {
   final String name;
   final String? description;
   final double price;
+  // The restaurant's own price = what the driver pays in cash. The customer
+  // [price] is derived = cost_price × (1 + markup%). Null for legacy items that
+  // were priced customer-first. See [[project_driver_pay_restaurant_cost]].
+  final double? costPrice;
   final String? imageUrl;
   final String category;
   final bool isAvailable;
@@ -133,6 +137,7 @@ class MenuItem {
     required this.name,
     this.description,
     required this.price,
+    this.costPrice,
     this.imageUrl,
     required this.category,
     this.isAvailable = true,
@@ -197,6 +202,7 @@ class MenuItem {
     String? productType,
     DateTime? createdAt,
     DateTime? updatedAt,
+    double? costPrice,
   }) {
     return MenuItem(
       id: id ?? this.id,
@@ -204,6 +210,7 @@ class MenuItem {
       name: name ?? this.name,
       description: description ?? this.description,
       price: price ?? this.price,
+      costPrice: costPrice ?? this.costPrice,
       hotBitePlusPrice: hotBitePlusPrice ?? this.hotBitePlusPrice,
       imageUrl: imageUrl ?? this.imageUrl,
       category: category ?? this.category,

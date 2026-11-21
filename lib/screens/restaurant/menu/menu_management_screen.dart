@@ -665,8 +665,11 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
     MenuItem item,
     String restaurantId,
   ) async {
-    final priceCtl =
-        TextEditingController(text: item.price.toStringAsFixed(2));
+    // Edit the restaurant's OWN price (= the cost the driver pays). The
+    // customer price is derived = cost × (1 + markup%) by a DB trigger. Fall
+    // back to the customer price for legacy items that have no cost yet.
+    final priceCtl = TextEditingController(
+        text: (item.costPrice ?? item.price).toStringAsFixed(2));
     final discountCtl = TextEditingController(
       text: (item.discount ?? 0) > 0
           ? item.discount!.toStringAsFixed(0)
@@ -787,7 +790,8 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
       final memberText = memberCtl.text.trim();
       await menuService.updateMenuItem(
         menuItemId: item.id,
-        price: double.parse(priceCtl.text.trim()),
+        // Entered value is the restaurant's cost; trigger derives customer price.
+        costPrice: double.parse(priceCtl.text.trim()),
         discount: discountCtl.text.trim().isNotEmpty
             ? double.parse(discountCtl.text.trim())
             : 0,
@@ -951,7 +955,10 @@ class _AddMenuItemDialogState extends State<_AddMenuItemDialog> {
       await widget.menuService.addMenuItem(
         restaurantId: widget.restaurantId,
         name: _nameController.text.trim(),
+        // The entered price is the restaurant's cost (what the driver pays);
+        // a DB trigger derives the customer price = cost × (1 + markup%).
         price: double.parse(_priceController.text.trim()),
+        costPrice: double.parse(_priceController.text.trim()),
         category: category,
         description: _descriptionController.text.trim().isNotEmpty
             ? _descriptionController.text.trim()
