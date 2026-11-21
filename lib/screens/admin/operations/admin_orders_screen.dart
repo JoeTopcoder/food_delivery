@@ -2007,6 +2007,43 @@ class _OrderDetailSheet extends ConsumerWidget {
         _totalRow(context, 'Discount', '-${_money(discount)}'),
       const SizedBox(height: 4),
       _totalRow(context, 'Total', _money(total), bold: true),
+      // ── What the DRIVER pays the restaurant (cost), separate from what the
+      // customer pays. Only on CASH_PAYMENT orders (driver hands over cash from
+      // float); shows the HotBite margin kept on the items.
+      ..._buildDriverPayRows(context, subtotal),
+    ];
+  }
+
+  List<Widget> _buildDriverPayRows(BuildContext context, double subtotal) {
+    final snapshot =
+        (order['restaurant_payment_method_snapshot'] ?? 'CASH_PAYMENT')
+            .toString();
+    if (snapshot != 'CASH_PAYMENT') return const [];
+    final raw = order['restaurant_cost_total'];
+    if (raw == null) return const [];
+    final cost = (raw as num).toDouble();
+    final margin = subtotal - cost;
+    final scheme = Theme.of(context).colorScheme;
+    return [
+      const SizedBox(height: 10),
+      Divider(height: 1, color: scheme.outlineVariant),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          Icon(Icons.storefront_rounded, size: 15, color: scheme.primary),
+          const SizedBox(width: 6),
+          Text('Driver pays restaurant',
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.primary)),
+        ],
+      ),
+      const SizedBox(height: 6),
+      _totalRow(context, 'Restaurant cost (driver pays)', _money(cost),
+          bold: true),
+      if (margin.abs() > 0.009)
+        _totalRow(context, 'HotBite margin on items', _money(margin)),
     ];
   }
 
