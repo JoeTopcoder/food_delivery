@@ -335,41 +335,66 @@ class NotificationService {
     _handleMessageOpenedApp(msg);
   }
 
-  /// When the app is launched from a fully-closed (terminated) state by
-  /// answering an incoming call on the CallKit notification, the
-  /// `actionCallAccept` event fires during native launch — before the Dart
-  /// onEvent listener is attached — so it's lost and the app just opens to
-  /// home. Recover it: after the navigator is ready, ask the CallKit plugin for
-  /// the call that launched the app and open the call screen, auto-accepting so
-  /// it connects immediately instead of dropping the user on home.
-  Future<void> checkForLaunchCall() async {
+  /// Cached data of the call the app was cold-launched from (null once checked
+  /// and none found). Prefetched during splash so navigation can skip straight
+  /// to the call screen without the usual splash delay.
+  static Map<String, dynamic>? _launchCallData;
+  static bool _launchCallChecked = false;
+
+  /// Query the CallKit plugin once for the call that launched the app and cache
+  /// it. Returns true if the app was launched by answering an incoming call.
+  /// Safe to call as early as possible (e.g. at the very start of splash).
+  Future<bool> prefetchLaunchCall() async {
+    if (_launchCallChecked) return _launchCallData != null;
+    _launchCallChecked = true;
     try {
       final calls = await FlutterCallkitIncoming.activeCalls();
-      if (calls is! List || calls.isEmpty) return;
+      if (calls is! List || calls.isEmpty) return false;
       final first = calls.first;
-      if (first is! Map) return;
+      if (first is! Map) return false;
       final extra = (first['extra'] as Map?) ?? const {};
       final data = <String, dynamic>{
         for (final e in extra.entries) e.key.toString(): e.value,
       };
-      // Fall back to top-level fields if extra was empty.
       data.putIfAbsent('call_id', () => first['id']);
       data.putIfAbsent('caller_name', () => first['nameCaller']);
       final callId = data['call_id'] as String?;
       final channelName = data['channel_name'] as String?;
-      if (callId == null || channelName == null || channelName.isEmpty) return;
-      handleNotificationByType(
-        'incoming_call',
-        '',
-        '',
-        data,
-        navigate: true,
-        // Launched by answering → connect right away.
-        autoAccept: true,
-      );
+      if (callId == null || channelName == null || channelName.isEmpty) {
+        return false;
+      }
+      _launchCallData = data;
+      return true;
     } catch (e) {
-      AppLogger.error('checkForLaunchCall error: $e');
+      AppLogger.error('prefetchLaunchCall error: $e');
+      return false;
     }
+  }
+
+  /// Whether the app was cold-launched by answering a call (uses the prefetch
+  /// result; does not itself hit the plugin).
+  bool get hasLaunchCall => _launchCallData != null;
+
+  /// When the app is launched from a fully-closed (terminated) state by
+  /// answering an incoming call on the CallKit notification, the
+  /// `actionCallAccept` event fires during native launch — before the Dart
+  /// onEvent listener is attached — so it's lost and the app just opens to
+  /// home. Recover it: open the call screen and auto-accept it so it connects
+  /// immediately instead of dropping the user on home.
+  Future<void> checkForLaunchCall() async {
+    if (!_launchCallChecked) await prefetchLaunchCall();
+    final data = _launchCallData;
+    if (data == null) return;
+    _launchCallData = null; // consume — only open once
+    handleNotificationByType(
+      'incoming_call',
+      '',
+      '',
+      data,
+      navigate: true,
+      // Launched by answering → connect right away.
+      autoAccept: true,
+    );
   }
 
   /// Get current FCM token

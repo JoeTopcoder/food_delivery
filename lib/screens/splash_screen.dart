@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../services/social/agora_service.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -538,6 +539,9 @@ class _AppLaunchSplashState extends ConsumerState<AppLaunchSplash> {
   bool _navigated = false;
 
   Future<void> _awaitMinVisible() async {
+    // If the app was cold-launched by answering a call, don't hold on the intro
+    // video — the user is waiting to talk; get to the call screen immediately.
+    if (NotificationService().hasLaunchCall) return;
     final elapsed = DateTime.now().difference(_startedAt);
     if (elapsed < _minVisible) {
       await Future.delayed(_minVisible - elapsed);
@@ -547,6 +551,15 @@ class _AppLaunchSplashState extends ConsumerState<AppLaunchSplash> {
   @override
   void initState() {
     super.initState();
+
+    // Earliest possible check: did the app cold-launch because the user
+    // answered an incoming call? If so we skip the intro-video hold below and
+    // jump straight to the call. Fire-and-forget; it caches the result. When a
+    // call did launch the app, warm the Agora engine now so the call screen's
+    // init is instant — shaving the cold-start audio delay.
+    unawaited(NotificationService().prefetchLaunchCall().then((hasCall) {
+      if (hasCall) unawaited(AgoraService.instance.init());
+    }));
 
     // Cold-start intro video: full-screen, plays once, muted. The clip carries
     // the HotBite branding, so no logo/text overlay is drawn on top. We extend
