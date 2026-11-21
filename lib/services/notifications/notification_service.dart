@@ -287,6 +287,9 @@ class NotificationService {
               '',
               data,
               navigate: true,
+              // This event fires when the user tapped the notification's
+              // "Answer" action — accept the call automatically.
+              autoAccept: true,
             );
             break;
           case Event.actionCallDecline:
@@ -648,6 +651,7 @@ class NotificationService {
     String body,
     Map<String, dynamic> data, {
     bool navigate = false,
+    bool autoAccept = false,
   }) {
     switch (type) {
       case 'new_order':
@@ -743,6 +747,10 @@ class NotificationService {
                 'isCaller': false,
                 'otherPartyName': callerName,
                 'callerRole': data['caller_role'] as String?,
+                // When the user tapped "Answer" on the CallKit notification,
+                // open the call already-accepted so it connects immediately
+                // instead of making them press Answer again in-app.
+                'autoAccept': autoAccept,
               },
             );
           }

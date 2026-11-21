@@ -26,12 +26,18 @@ class CallScreen extends ConsumerStatefulWidget {
   /// show the receiver who's calling (e.g. "Driver", "HotBite").
   final String? callerRole;
 
+  /// When true, the receiver already tapped "Answer" (on the CallKit
+  /// notification), so the screen accepts the call immediately instead of
+  /// showing the ringing state and waiting for a second in-app Answer tap.
+  final bool autoAccept;
+
   const CallScreen({
     super.key,
     required this.call,
     required this.isCaller,
     this.otherPartyName,
     this.callerRole,
+    this.autoAccept = false,
   });
 
   @override
@@ -93,6 +99,15 @@ class _CallScreenState extends ConsumerState<CallScreen>
     super.initState();
     _callStatus = widget.call.status;
 
+    // "Answer" tapped on the CallKit notification: treat the call as accepted
+    // from the start so _initCall() runs the proper mic → engine → join path
+    // (same as pressing Answer in-app) and audio connects immediately, instead
+    // of opening in the ringing state and needing a second Answer tap.
+    final bool answerFromNotification = widget.autoAccept &&
+        !widget.isCaller &&
+        _callStatus == CallStatus.ringing;
+    if (answerFromNotification) _callStatus = CallStatus.accepted;
+
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
@@ -106,6 +121,16 @@ class _CallScreenState extends ConsumerState<CallScreen>
     if (_callStatus == CallStatus.accepted) {
       _startDurationTimer();
       _startConnectTimeout();
+    }
+    // Server-side bookkeeping for a notification-answered call: dismiss the
+    // CallKit ring and tell the backend the call was accepted. The media path
+    // is handled by _initCall() because status is already 'accepted'.
+    if (answerFromNotification) {
+      _stopRinging();
+      NotificationService().cancelCallNotification();
+      ref
+          .read(chatServiceProvider)
+          .updateCallStatus(widget.call.id, CallStatus.accepted);
     }
 
     // Read the telephone-fallback feature flag once (default off). Agora is

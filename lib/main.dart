@@ -1580,12 +1580,14 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
               final isCaller = args?['isCaller'] as bool? ?? true;
               final otherPartyName = args?['otherPartyName'] as String?;
               final callerRole = args?['callerRole'] as String?;
+              final autoAccept = args?['autoAccept'] as bool? ?? false;
               return MaterialPageRoute(
                 builder: (context) => CallScreen(
                   call: call,
                   isCaller: isCaller,
                   otherPartyName: otherPartyName,
                   callerRole: callerRole,
+                  autoAccept: autoAccept,
                 ),
               );
             case '/referrals':
