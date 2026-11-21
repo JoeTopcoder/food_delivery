@@ -721,6 +721,16 @@ class _CallScreenState extends ConsumerState<CallScreen>
         final updated = match.first;
         if (updated.status == _callStatus) return;
         if (!mounted) return;
+        // Never regress a call that's already accepted/connected back to
+        // 'ringing'. When the receiver answers (especially straight from the
+        // CallKit notification), we flip to accepted locally and connect
+        // immediately, but the server row still reads 'ringing' for a moment
+        // until our own accept commits — applying that stale value would flash
+        // the ringing screen for a few seconds.
+        if (updated.status == CallStatus.ringing &&
+            _callStatus == CallStatus.accepted) {
+          return;
+        }
         setState(() => _callStatus = updated.status);
         switch (_callStatus) {
           case CallStatus.accepted:
