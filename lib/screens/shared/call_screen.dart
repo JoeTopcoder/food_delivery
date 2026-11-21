@@ -177,6 +177,17 @@ class _CallScreenState extends ConsumerState<CallScreen>
     // 0. Force-leave any stale channel from a previous call
     await _agora.leaveChannel();
 
+    // 0b. Start fetching the Agora token NOW, in parallel with mic-permission
+    // and engine init. The server round-trip to mint the token is the slowest
+    // step, so overlapping it means the token is already in hand by the time we
+    // join — audio connects right away instead of lagging a few seconds after
+    // the call is answered (covers the auto-accept path too, which skips the
+    // ringing pre-warm below).
+    final Future<String?> tokenFuture =
+        (_token != null && _token!.isNotEmpty)
+            ? Future<String?>.value(_token)
+            : _fetchToken();
+
     // 1. Microphone permission
     final hasMic = await _agora.requestMicPermission();
     if (!mounted) return;
@@ -205,16 +216,16 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
     // 4. Caller joins immediately; receiver joins after accepting
     if (widget.isCaller || _callStatus == CallStatus.accepted) {
+      // Use the token already being fetched in parallel (0b) so joining isn't
+      // blocked on a cold server round-trip.
+      _token ??= await tokenFuture;
+      if (!mounted) return;
       await _joinChannel();
     } else if (_callStatus == CallStatus.ringing) {
-      // Receiver: PRE-WARM the Agora token while the phone is still ringing.
-      // The slowest part of connecting is the server round-trip to mint the
-      // token; doing it now (engine is already initialized above) means that
-      // when the user taps Answer we only have to joinChannel — so audio is
-      // essentially immediate instead of waiting ~5s for a cold token fetch.
-      if (_token == null || _token!.isEmpty) {
-        _token = await _fetchToken();
-      }
+      // Receiver: PRE-WARM the Agora token while the phone is still ringing so
+      // that when the user taps Answer we only have to joinChannel — audio is
+      // essentially immediate instead of waiting for a cold token fetch.
+      _token ??= await tokenFuture;
     }
   }
 
