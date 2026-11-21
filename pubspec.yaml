@@ -104,7 +104,7 @@ dependencies:
   form_validator: ^2.1.1
   agora_rtc_engine:
     path: packages/agora_rtc_engine
-  permission_handler: ^12.0.1
+  permission_handler: ^12.0.1  # 13.x forces compileSdk 37 (preview-only) — held back
 
   # AI Voice Assistant
   speech_to_text: 7.3.0  # 7.4.0 has K2 compiler conflict with Kotlin 2.3.0
