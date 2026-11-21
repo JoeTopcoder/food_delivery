@@ -724,6 +724,9 @@ class _AppLaunchSplashState extends ConsumerState<AppLaunchSplash> {
     // main navigator is mounted and the route can be pushed correctly.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       NotificationService().processPendingLaunchMessage();
+      // If the app was cold-launched by answering an incoming call from the
+      // terminated state, open & auto-accept that call instead of staying home.
+      NotificationService().checkForLaunchCall();
     });
   }
 

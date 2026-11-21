@@ -122,6 +122,10 @@ class NotificationService {
   /// Stored during initialize() and processed later once the main navigator is ready.
   static RemoteMessage? _pendingLaunchMessage;
 
+  /// Last call id we navigated to, so a cold-start answer that arrives via both
+  /// the queued CallKit event and checkForLaunchCall() only opens one screen.
+  static String? _navigatedCallId;
+
   /// Callback fired when a new_order notification arrives while app is in foreground
   static VoidCallback? onNewOrderReceived;
   static VoidCallback? onNewOrderForRestaurant;
@@ -329,6 +333,43 @@ class NotificationService {
     if (msg == null) return;
     _pendingLaunchMessage = null;
     _handleMessageOpenedApp(msg);
+  }
+
+  /// When the app is launched from a fully-closed (terminated) state by
+  /// answering an incoming call on the CallKit notification, the
+  /// `actionCallAccept` event fires during native launch — before the Dart
+  /// onEvent listener is attached — so it's lost and the app just opens to
+  /// home. Recover it: after the navigator is ready, ask the CallKit plugin for
+  /// the call that launched the app and open the call screen, auto-accepting so
+  /// it connects immediately instead of dropping the user on home.
+  Future<void> checkForLaunchCall() async {
+    try {
+      final calls = await FlutterCallkitIncoming.activeCalls();
+      if (calls is! List || calls.isEmpty) return;
+      final first = calls.first;
+      if (first is! Map) return;
+      final extra = (first['extra'] as Map?) ?? const {};
+      final data = <String, dynamic>{
+        for (final e in extra.entries) e.key.toString(): e.value,
+      };
+      // Fall back to top-level fields if extra was empty.
+      data.putIfAbsent('call_id', () => first['id']);
+      data.putIfAbsent('caller_name', () => first['nameCaller']);
+      final callId = data['call_id'] as String?;
+      final channelName = data['channel_name'] as String?;
+      if (callId == null || channelName == null || channelName.isEmpty) return;
+      handleNotificationByType(
+        'incoming_call',
+        '',
+        '',
+        data,
+        navigate: true,
+        // Launched by answering → connect right away.
+        autoAccept: true,
+      );
+    } catch (e) {
+      AppLogger.error('checkForLaunchCall error: $e');
+    }
   }
 
   /// Get current FCM token
@@ -732,6 +773,10 @@ class NotificationService {
               callerId != null &&
               orderId != null &&
               channelName != null) {
+            // Dedup: a cold-start answer can arrive via both the queued
+            // actionCallAccept event and checkForLaunchCall(); only open once.
+            if (_navigatedCallId == callId) break;
+            _navigatedCallId = callId;
             navigatorKey?.currentState?.pushNamed(
               '/call',
               arguments: {
