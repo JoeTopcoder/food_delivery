@@ -113,6 +113,12 @@ class Order {
   /// creation and immutable thereafter.
   final String? restaurantPaymentMethodSnapshot;
 
+  /// What the driver actually pays the restaurant in cash (the restaurant's real
+  /// cost, i.e. customer price minus HotBite's markup), snapshotted at order
+  /// time. Use this — not [subtotal] — for the driver's "Pay store" amount so
+  /// the markup doesn't come out of the driver's float. Null for legacy orders.
+  final double? restaurantCostTotal;
+
   /// True when this order was placed from a HotBite Now (fast-prep) restaurant.
   /// Snapshotted at order creation and immutable thereafter.
   final bool isHotBiteNow;
@@ -180,6 +186,7 @@ class Order {
     this.restaurantOrderNumber,
     this.outstandingDebtCharged = 0,
     this.restaurantPaymentMethodSnapshot,
+    this.restaurantCostTotal,
     this.isHotBiteNow = false,
     this.isPriority = false,
     this.priorityFee = 0,
@@ -299,6 +306,7 @@ class Order {
       restaurantOrderNumber: restaurantOrderNumber ?? this.restaurantOrderNumber,
       outstandingDebtCharged: outstandingDebtCharged ?? this.outstandingDebtCharged,
       restaurantPaymentMethodSnapshot: restaurantPaymentMethodSnapshot,
+      restaurantCostTotal: restaurantCostTotal,
       isHotBiteNow: isHotBiteNow,
       isPriority: isPriority,
       priorityFee: priorityFee,

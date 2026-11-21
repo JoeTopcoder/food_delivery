@@ -116,6 +116,7 @@ Order _$OrderFromJson(Map<String, dynamic> json) => Order(
           (json['outstanding_debt_charged'] as num?)?.toDouble() ?? 0,
       restaurantPaymentMethodSnapshot:
           json['restaurant_payment_method_snapshot'] as String?,
+      restaurantCostTotal: (json['restaurant_cost_total'] as num?)?.toDouble(),
       isHotBiteNow: json['is_hotbite_now'] as bool? ?? false,
       isPriority: json['is_priority'] as bool? ?? false,
       priorityFee: (json['priority_fee'] as num?)?.toDouble() ?? 0,
@@ -178,6 +179,7 @@ Map<String, dynamic> _$OrderToJson(Order instance) => <String, dynamic>{
       'outstanding_debt_charged': instance.outstandingDebtCharged,
       'restaurant_payment_method_snapshot':
           instance.restaurantPaymentMethodSnapshot,
+      'restaurant_cost_total': instance.restaurantCostTotal,
       'is_hotbite_now': instance.isHotBiteNow,
       'is_priority': instance.isPriority,
       'priority_fee': instance.priorityFee,

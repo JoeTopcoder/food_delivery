@@ -1646,8 +1646,11 @@ class _DeliveryCashRowState extends State<_DeliveryCashRow> {
                 child: _card(
                   color: amber,
                   icon: Icons.storefront_rounded,
+                  // Pay the restaurant its real cost (customer price minus
+                  // HotBite's markup), not the customer subtotal — otherwise
+                  // the markup leaks out of the driver's float.
                   label: 'Pay',
-                  amount: o.subtotal,
+                  amount: o.restaurantCostTotal ?? o.subtotal,
                   sym: sym,
                 ),
               ),
