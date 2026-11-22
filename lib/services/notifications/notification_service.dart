@@ -9,6 +9,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
 import 'package:flutter_callkit_incoming/entities/entities.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/comms/chat_model.dart';
 import '../../utils/app_logger.dart';
@@ -414,12 +415,38 @@ class NotificationService {
         if (apns == null) {
           AppLogger.error('APNs token unavailable — iOS push cannot register '
               '(check APNs key in Firebase + Push capability provisioning)');
+        } else {
+          // iOS FCM tokens are keychain-backed and SURVIVE app deletion, so a
+          // token first minted by a development (sandbox) build stays bound to
+          // the sandbox APNs environment forever — every push then fails with
+          // APNs "BadEnvironmentKeyInToken". Force a ONE-TIME delete+remint so
+          // the token rebinds to this build's real environment (production for
+          // TestFlight/App Store). Gated by a flag so we don't churn tokens on
+          // every launch.
+          await _forceRefreshStaleIosTokenOnce();
         }
       }
       return await _messaging.getToken();
     } catch (e) {
       AppLogger.error('Error getting FCM token: $e');
       return null;
+    }
+  }
+
+  /// One-time (per install) forced FCM token regeneration on iOS — see caller.
+  Future<void> _forceRefreshStaleIosTokenOnce() async {
+    const flag = 'fcm_ios_env_refresh_v1';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(flag) == true) return;
+      await _messaging.deleteToken();
+      // getToken() right after delete re-mints a token bound to the current
+      // APNs environment; callers invoke getToken() immediately after this.
+      AppLogger.info('iOS FCM token force-refreshed (rebinding APNs environment)');
+      await prefs.setBool(flag, true);
+    } catch (e) {
+      // Best-effort: if anything fails, fall back to the existing token.
+      AppLogger.error('iOS FCM token force-refresh failed: $e');
     }
   }
 
