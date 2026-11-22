@@ -2775,11 +2775,17 @@ class _AdminOrderOptionsButton extends StatelessWidget {
     );
     if (chosen == null || !context.mounted) return;
     try {
-      await _rpc('admin_change_payment_method', {'p_order_id': _orderId, 'p_method': chosen});
+      final r = await _rpc('admin_change_payment_method',
+          {'p_order_id': _orderId, 'p_method': chosen});
       order['payment_method'] = chosen;
       if (chosen != 'cash') order['payment_status'] = 'completed';
       onChanged?.call();
-      if (context.mounted) _toast(context, 'Payment method → $chosen');
+      final charged = r is Map && r['wallet_charged'] == true;
+      if (context.mounted) {
+        _toast(context, charged
+            ? 'Payment → wallet · customer wallet charged (carried as debt if short)'
+            : 'Payment method → $chosen');
+      }
     } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
   }
 
