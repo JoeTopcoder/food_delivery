@@ -152,7 +152,9 @@ class _AdminAnalyticsScreenState extends ConsumerState<AdminAnalyticsScreen> {
 
             // ── Top Restaurants ──────────────────────────────────────
             _SectionCard(
-              title: 'Top Restaurants (30d)',
+              // Revenue = restaurant's meal cost, not the customer's total
+              // (see migration 20261122120000_top_restaurants_by_meal_cost).
+              title: 'Top Restaurants (30d) · by meal cost',
               child: topAsync.when(
                 data: (rows) => rows.isEmpty
                     ? const _EmptyState(label: 'No data yet')
