@@ -364,6 +364,7 @@ class _AdminPayoutBatchScreenState
         onTap: () => _showDriverOrders(
           (r['entity_id'] ?? '').toString(),
           (r['entity_name'] ?? 'Driver').toString(),
+          (r['amount'] as num?)?.toDouble() ?? 0,
         ),
         child: w,
       );
@@ -373,7 +374,8 @@ class _AdminPayoutBatchScreenState
 
   /// Bottom sheet: the orders making up this driver's payout, with the amount
   /// the driver earns on each.
-  Future<void> _showDriverOrders(String driverId, String name) async {
+  Future<void> _showDriverOrders(
+      String driverId, String name, double payable) async {
     if (driverId.isEmpty) return;
     showModalBottomSheet<void>(
       context: context,
@@ -382,7 +384,8 @@ class _AdminPayoutBatchScreenState
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => _DriverPayoutOrdersSheet(driverId: driverId, name: name),
+      builder: (ctx) => _DriverPayoutOrdersSheet(
+          driverId: driverId, name: name, payableAmount: payable),
     );
   }
 
@@ -579,7 +582,13 @@ class _AdminPayoutBatchScreenState
 class _DriverPayoutOrdersSheet extends StatefulWidget {
   final String driverId;
   final String name;
-  const _DriverPayoutOrdersSheet({required this.driverId, required this.name});
+  /// The amount actually being paid this run (row headline). The order
+  /// breakdown is reconciled to this, with any residual shown as a line.
+  final double payableAmount;
+  const _DriverPayoutOrdersSheet(
+      {required this.driverId,
+      required this.name,
+      required this.payableAmount});
 
   @override
   State<_DriverPayoutOrdersSheet> createState() =>
@@ -671,20 +680,29 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
                         style: TextStyle(color: scheme.onSurfaceVariant)),
                   );
                 }
-                final total = rows.fold<double>(
+                final ordersTotal = rows.fold<double>(
                     0, (s, r) => s + ((r['total_payout'] as num?)?.toDouble() ?? 0));
+                // Residual = what we pay minus what the orders account for. Comes
+                // from ledger earnings/adjustments with no order row behind them
+                // (e.g. pre-log balance). Shown so the breakdown sums to the payout.
+                final residual = widget.payableAmount - ordersTotal;
+                final showResidual = residual.abs() > 0.005;
+                final grandTotal =
+                    showResidual ? widget.payableAmount : ordersTotal;
                 return Flexible(
                   child: ListView(
                     shrinkWrap: true,
                     children: [
                       for (final r in rows) _orderTile(context, r),
+                      if (showResidual) _residualTile(context, residual),
                       const Divider(height: 20),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('${rows.length} orders',
+                          Text('${rows.length} orders'
+                              '${showResidual ? ' + adjustment' : ''}',
                               style: const TextStyle(fontWeight: FontWeight.w700)),
-                          Text(_money(total),
+                          Text(_money(grandTotal),
                               style: const TextStyle(
                                   fontWeight: FontWeight.w800,
                                   color: Color(0xFF6366F1))),
@@ -697,6 +715,39 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _residualTile(BuildContext context, double residual) {
+    final scheme = Theme.of(context).colorScheme;
+    final negative = residual < 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Prior balance / adjustment',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13)),
+                const SizedBox(height: 2),
+                Text(
+                  'Owed earnings not tied to a recent order',
+                  style:
+                      TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text('${negative ? '−' : ''}${_money(residual.abs())}',
+              style: const TextStyle(
+                  fontWeight: FontWeight.w800, fontSize: 14)),
+        ],
       ),
     );
   }
