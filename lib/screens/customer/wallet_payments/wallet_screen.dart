@@ -679,8 +679,12 @@ class _WalletCard extends StatelessWidget {
     final balance = wallet?.balance ?? 0;
     final cashback = wallet?.cashbackBalance ?? 0;
     final reserved = wallet?.reservedBalance ?? 0;
-    // Show spendable balance (what the user can actually use right now).
-    final available = (balance + cashback - reserved).clamp(
+    final debt = wallet?.debtBalance ?? 0;
+    // Show spendable balance (what the user can actually use right now). The
+    // outstanding debt is subtracted — a customer who owes more than they hold
+    // has 0 available, not their raw balance (which will go toward the debt at
+    // checkout).
+    final available = (balance + cashback - reserved - debt).clamp(
       0.0,
       double.infinity,
     );
