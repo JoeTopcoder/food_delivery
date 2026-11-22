@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shown when a customer tries to add a grocery item from a different store
 /// than the one already in their cart. One order = one grocery store, so we

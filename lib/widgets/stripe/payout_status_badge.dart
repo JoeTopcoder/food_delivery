@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/stripe/payout_request_model.dart';
 
 /// A compact colored badge displaying a PayoutStatus label.

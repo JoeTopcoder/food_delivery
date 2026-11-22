@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Normalized weather data returned by the `get-weather` Edge Function.
 ///

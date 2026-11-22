@@ -1,5 +1,9 @@
 // driver_wallet_screen.dart — Full Stripe Connect wallet screen
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+// flutter_stripe still takes package:flutter/material.dart types (not the
+// material_ui ones), so Stripe-facing values must use this legacy import.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy show InputDecoration, OutlineInputBorder;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
 import 'package:intl/intl.dart';
@@ -1240,18 +1244,18 @@ class _AddCardSheetState extends State<_AddCardSheet> {
           const SizedBox(height: 20),
           CardField(
             style: const TextStyle(color: Colors.white),
-            decoration: const InputDecoration(
+            decoration: const legacy.InputDecoration(
               fillColor: Color(0xFF0F1117),
               filled: true,
-              border: OutlineInputBorder(
+              border: legacy.OutlineInputBorder(
                 borderRadius: BorderRadius.all(Radius.circular(12)),
                 borderSide: BorderSide(color: Color(0xFF2E3147)),
               ),
-              enabledBorder: OutlineInputBorder(
+              enabledBorder: legacy.OutlineInputBorder(
                 borderRadius: BorderRadius.all(Radius.circular(12)),
                 borderSide: BorderSide(color: Color(0xFF2E3147)),
               ),
-              focusedBorder: OutlineInputBorder(
+              focusedBorder: legacy.OutlineInputBorder(
                 borderRadius: BorderRadius.all(Radius.circular(12)),
                 borderSide: BorderSide(color: Color(0xFF528BFF)),
               ),

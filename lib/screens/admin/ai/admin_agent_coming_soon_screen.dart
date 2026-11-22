@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../utils/app_theme.dart';
 
 /// Shown when opening an agent that's registered in ai_agents but not built

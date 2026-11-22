@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/stripe/connected_account_model.dart';
 
 /// Card summarising the Stripe Connect onboarding state with contextual

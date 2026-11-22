@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/stripe/earnings_summary_model.dart';
 import 'money_text.dart';
 

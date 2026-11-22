@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../config/supabase_config.dart';
 import '../../utils/friendly_error.dart';
 

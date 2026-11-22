@@ -2,7 +2,7 @@ import 'dart:async';
 import '../services/social/agora_service.dart';
 import 'dart:math';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 import '../features/auth/screens/auth_launch_gate_screen.dart';

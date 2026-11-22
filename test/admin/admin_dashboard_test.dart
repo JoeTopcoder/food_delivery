@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:food_driver/screens/admin/core/admin_dashboard_screen.dart';
 import '../helpers/admin_test_helpers.dart';

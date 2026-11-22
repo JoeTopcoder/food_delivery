@@ -1,3 +1,6 @@
+// flutter_stripe still takes package:flutter/material.dart types (not the
+// material_ui ones), so Stripe-facing values must use this legacy import.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_stripe/flutter_stripe.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';

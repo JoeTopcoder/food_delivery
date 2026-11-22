@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shared cooking-gas brand tokens + the HotBite-logo app bar used across the
 /// gas screens so they read as one system and match HotBite branding.
