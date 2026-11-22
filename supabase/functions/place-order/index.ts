@@ -807,7 +807,7 @@ Deno.serve(async (request) => {
       tax_amount: serverTaxAmount,
       delivery_fee: deliveryFee,
       total_amount: totalAmount,
-      outstanding_debt_charged: cashDebt > 0 ? cashDebt : null,
+      outstanding_debt_charged: cashDebt, // NOT NULL column — 0 when no debt
       status: initialStatus,
       delivery_address: deliveryAddress,
       delivery_latitude: deliveryLatitude,
