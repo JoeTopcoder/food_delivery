@@ -233,14 +233,25 @@ Deno.serve(async (request) => {
   }
 
   // Blocked customers cannot place orders (admin_block_customer sets is_active=false).
+  // A per-customer cash_disabled flag additionally blocks cash-on-delivery.
   {
     const { data: u } = await admin
-      .from("users").select("is_active").eq("id", userId).maybeSingle();
+      .from("users").select("is_active, cash_disabled").eq("id", userId).maybeSingle();
     if (u && u.is_active === false) {
       return json({
         error:
           "Your account is currently on hold, so you can't place an order right now. Please reach out to us at sales@thehotbite.com and we'll be happy to help you get back ordering.",
         code: "ACCOUNT_SUSPENDED",
+        request_id: requestId,
+      }, 403);
+    }
+    // Server-authoritative: this customer may not pay with cash on delivery.
+    const payIsCash = !["stripe", "card", "wallet"].includes(paymentMethod);
+    if (u && u.cash_disabled === true && payIsCash) {
+      return json({
+        error:
+          "Cash on delivery isn't available for your account. Please pay by card to place your order.",
+        code: "CASH_NOT_ALLOWED",
         request_id: requestId,
       }, 403);
     }

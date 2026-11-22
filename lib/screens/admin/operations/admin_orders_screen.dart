@@ -2563,6 +2563,7 @@ class _AdminOrderOptionsButton extends StatelessWidget {
       (Icons.edit_note_rounded, 'Edit Order', () async => _editOrder(context)),
       (Icons.local_shipping_rounded, 'Edit Delivery Fee', () => _editDeliveryFee(context)),
       (Icons.payments_rounded, 'Change Payment Method', () => _changePayment(context)),
+      (Icons.money_off_rounded, 'Block / Allow Cash Payment', () => _toggleCash(context)),
       (Icons.block_rounded, 'Block Customer', () => _blockCustomer(context)),
     ];
     showModalBottomSheet(
@@ -2758,6 +2759,46 @@ class _AdminOrderOptionsButton extends StatelessWidget {
       await _rpc('admin_change_payment_method', {'p_order_id': _orderId, 'p_method': chosen});
       order['payment_method'] = chosen;
       if (context.mounted) _toast(context, 'Payment method → $chosen');
+    } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
+  }
+
+  // ── Block / allow cash payment (card-only customer) ──
+  Future<void> _toggleCash(BuildContext context) async {
+    if (_userId == null) return;
+    bool current = false;
+    try {
+      final row = await SupabaseConfig.client
+          .from('users').select('cash_disabled').eq('id', _userId!).maybeSingle();
+      current = (row?['cash_disabled'] as bool?) ?? false;
+    } catch (_) {/* assume cash allowed */}
+    final willDisable = !current;
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(willDisable ? 'Block cash payment' : 'Allow cash payment'),
+        content: Text(willDisable
+            ? 'This customer will only be able to pay by card — the Cash on '
+                'Delivery option is hidden and cash orders are rejected.'
+            : 'This customer will be able to pay with cash on delivery again.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: willDisable ? const Color(0xFFDC2626) : const Color(0xFF059669)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(willDisable ? 'Block cash' : 'Allow cash')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await _rpc('admin_set_cash_disabled', {'p_user_id': _userId, 'p_disabled': willDisable});
+      if (context.mounted) {
+        _toast(context, willDisable
+            ? 'Cash blocked — customer must pay by card'
+            : 'Cash payment re-enabled');
+      }
     } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
   }
 

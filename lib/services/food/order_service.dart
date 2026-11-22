@@ -211,6 +211,9 @@ class OrderService {
         if (raw.contains('ACCOUNT_SUSPENDED')) {
           throw Exception('account_suspended');
         }
+        if (raw.contains('CASH_NOT_ALLOWED')) {
+          throw Exception('cash_not_allowed');
+        }
         final isJwtError =
             fe.status == 401 ||
             fe.status == 403 ||

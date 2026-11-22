@@ -11,6 +11,13 @@ String friendlyError(Object? error) {
         "be happy to help you get back ordering.";
   }
 
+  // Cash restricted for this customer (place-order returns CASH_NOT_ALLOWED).
+  if (msg.contains('cash_not_allowed') ||
+      msg.contains("cash on delivery isn't available")) {
+    return "Cash on delivery isn't available for your account. Please pay by "
+        "card to place your order.";
+  }
+
   // Network / DNS
   if (msg.contains('socketexception') ||
       msg.contains('failed host lookup') ||

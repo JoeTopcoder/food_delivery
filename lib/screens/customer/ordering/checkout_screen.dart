@@ -58,6 +58,24 @@ final usdJmdRateProvider = FutureProvider.autoDispose<double>((ref) async {
   }
 });
 
+/// Whether the current customer is blocked from paying with cash (admin flag
+/// users.cash_disabled). When true, the checkout hides the Cash option and
+/// place-order rejects cash server-side.
+final cashDisabledProvider = FutureProvider.autoDispose<bool>((ref) async {
+  try {
+    final uid = ref.watch(currentUserIdProvider);
+    if (uid == null) return false;
+    final row = await SupabaseConfig.client
+        .from('users')
+        .select('cash_disabled')
+        .eq('id', uid)
+        .maybeSingle();
+    return (row?['cash_disabled'] as bool?) ?? false;
+  } catch (_) {
+    return false;
+  }
+});
+
 class CheckoutScreen extends ConsumerStatefulWidget {
   const CheckoutScreen({super.key});
 
@@ -1026,14 +1044,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                           ],
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      _PaymentTile(
-                        icon: Icons.payments_rounded,
-                        label: 'Cash on Delivery',
-                        subtitle: 'Pay with cash when your order arrives',
-                        selected: _selectedPayment == 'cash',
-                        onTap: () => setState(() => _selectedPayment = 'cash'),
-                      ),
+                      // Cash is hidden for customers an admin has restricted to
+                      // card-only (users.cash_disabled); place-order also enforces
+                      // this server-side.
+                      if (!(ref.watch(cashDisabledProvider).valueOrNull ?? false)) ...[
+                        const SizedBox(height: 6),
+                        _PaymentTile(
+                          icon: Icons.payments_rounded,
+                          label: 'Cash on Delivery',
+                          subtitle: 'Pay with cash when your order arrives',
+                          selected: _selectedPayment == 'cash',
+                          onTap: () => setState(() => _selectedPayment = 'cash'),
+                        ),
+                      ],
                       if (_selectedPayment == 'stripe') ...[
                         const SizedBox(height: 12),
                         // ── Saved Cards (verified only) ──
