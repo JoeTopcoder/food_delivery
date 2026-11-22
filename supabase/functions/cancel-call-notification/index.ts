@@ -96,6 +96,61 @@ function getServiceAccount() {
   return JSON.parse(atob(b64));
 }
 
+// ── APNs VoIP push (PushKit → CallKit cancel on iOS) ────────────────────────
+// A silent content-available FCM cancel is dropped by iOS when the app is
+// terminated, so the ring hangs to its ~60s timeout. Sending the cancel as a
+// VoIP push wakes the app reliably; the native handler reports the call to
+// CallKit (iOS requires this for every VoIP push) and ends it immediately.
+// Reuses the same APNs VoIP secrets as send-call-notification.
+async function apnsProviderJwt(): Promise<string> {
+  const keyId = Deno.env.get("APNS_KEY_ID");
+  const teamId = Deno.env.get("APNS_TEAM_ID");
+  const p8 = Deno.env.get("APNS_VOIP_KEY");
+  if (!keyId || !teamId || !p8) throw new Error("APNS VoIP secrets not set");
+
+  const now = Math.floor(Date.now() / 1000);
+  const enc = new TextEncoder();
+  const header = base64UrlEncode(enc.encode(JSON.stringify({ alg: "ES256", kid: keyId })));
+  const payload = base64UrlEncode(enc.encode(JSON.stringify({ iss: teamId, iat: now })));
+  const unsigned = `${header}.${payload}`;
+
+  const pemBody = p8
+    .replace(/-----BEGIN PRIVATE KEY-----/, "")
+    .replace(/-----END PRIVATE KEY-----/, "")
+    .replace(/\s+/g, "");
+  const binaryKey = Uint8Array.from(atob(pemBody), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey(
+    "pkcs8", binaryKey, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]
+  );
+  const sig = new Uint8Array(
+    await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(unsigned))
+  );
+  return `${unsigned}.${base64UrlEncode(sig)}`;
+}
+
+async function sendVoipCancel(voipToken: string, callId: string): Promise<Response> {
+  const jwt = await apnsProviderJwt();
+  const bundle = Deno.env.get("APNS_BUNDLE_ID") ?? "com.sevendash.app";
+  const prod = (Deno.env.get("APNS_PRODUCTION") ?? "true") === "true";
+  const host = prod ? "api.push.apple.com" : "api.sandbox.push.apple.com";
+  return await fetch(`https://${host}/3/device/${voipToken}`, {
+    method: "POST",
+    headers: {
+      authorization: `bearer ${jwt}`,
+      "apns-topic": `${bundle}.voip`,
+      "apns-push-type": "voip",
+      "apns-priority": "10",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      type: "call_cancelled",
+      cancel: "true",
+      call_id: callId,
+      aps: {},
+    }),
+  });
+}
+
 // ── Main handler ────────────────────────────────────────────────────────────
 
 Deno.serve(async (req: Request) => {
@@ -115,10 +170,10 @@ Deno.serve(async (req: Request) => {
       return json({ error: "recipientUserId and callId are required" }, 400);
     }
 
-    // Fetch recipient FCM token
+    // Fetch recipient FCM + VoIP tokens
     const { data: user, error: userError } = await admin
       .from("users")
-      .select("fcm_token")
+      .select("fcm_token, voip_token")
       .eq("id", recipientUserId)
       .maybeSingle();
 
@@ -126,11 +181,38 @@ Deno.serve(async (req: Request) => {
       return json({ error: "User lookup failed" }, 500);
     }
 
-    if (!user?.fcm_token) {
-      return json({ error: "Recipient has no FCM token" }, 404);
+    if (!user?.fcm_token && !user?.voip_token) {
+      return json({ error: "Recipient has no push token" }, 404);
     }
 
-    // Send data-only cancellation message
+    // iOS: cancel over the VoIP channel the ring came in on. The silent FCM
+    // content-available below is unreliable on a terminated iPhone, so without
+    // this the CallKit UI keeps ringing until its ~60s timeout. The native
+    // handler reports the call (iOS requirement) and ends it at once.
+    if (user.voip_token) {
+      try {
+        const voipRes = await sendVoipCancel(user.voip_token as string, callId);
+        if (voipRes.ok) {
+          console.log(`VoIP cancel sent: callId=${callId} recipient=${recipientUserId}`);
+          // Also fire the FCM cancel below (best-effort) so a FOREGROUND iOS app
+          // or a second (Android) device still gets endAllCalls; but if there's
+          // no FCM token, we're done.
+          if (!user.fcm_token) {
+            return json({ success: true, via: "voip", status: voipRes.status });
+          }
+        } else {
+          console.warn(`VoIP cancel failed (${voipRes.status}): ${await voipRes.text()} — falling back to FCM`);
+        }
+      } catch (e) {
+        console.warn(`VoIP cancel error (${e instanceof Error ? e.message : e}) — falling back to FCM`);
+      }
+    }
+
+    if (!user.fcm_token) {
+      return json({ error: "VoIP cancel failed and no FCM token to fall back to" }, 502);
+    }
+
+    // Send data-only cancellation message (Android killed-app path + iOS foreground)
     const sa = getServiceAccount();
     const accessToken = await getAccessToken(sa);
 

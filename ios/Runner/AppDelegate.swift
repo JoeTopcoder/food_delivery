@@ -128,6 +128,25 @@ import flutter_callkit_incoming
       "order_id": orderId,
       "call_id": id,
     ]
+
+    // ── Cancel push: the caller hung up before the recipient answered ─────────
+    // A silent (content-available) FCM cancel is unreliable when the app is
+    // terminated — iOS throttles/drops it, so CallKit rings to its ~60s timeout.
+    // The backend now sends the cancel as a VoIP push too (type=call_cancelled).
+    // iOS still REQUIRES that we report a call to CallKit for every received VoIP
+    // push, so we report it and end it immediately: the ring stops at once
+    // instead of hanging. (A new ring push and this cancel share the same call_id,
+    // so endCall targets exactly the ringing call.)
+    let isCancel = (p["type"] as? String) == "call_cancelled"
+      || (p["cancel"] as? String) == "true"
+    if isCancel {
+      let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance
+      plugin?.showCallkitIncoming(data, fromPushKit: true)
+      plugin?.endCall(data)
+      completion()
+      return
+    }
+
     // fromPushKit: true tells the plugin this came from a VoIP push so it reports
     // to CallKit right away (satisfying iOS's requirement).
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.showCallkitIncoming(data, fromPushKit: true)
