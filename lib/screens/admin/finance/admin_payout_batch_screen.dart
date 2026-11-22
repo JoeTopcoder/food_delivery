@@ -354,8 +354,36 @@ class _AdminPayoutBatchScreenState
   /// Picks the row style from the entity's amount + bank status.
   Widget _autoRow(Map<String, dynamic> r) {
     final amount = (r['amount'] as num?)?.toDouble() ?? 0;
-    if (amount <= 0.005) return _row(r, payable: false, owes: true);
-    return _row(r, payable: r['has_bank'] == true);
+    final w = amount <= 0.005
+        ? _row(r, payable: false, owes: true)
+        : _row(r, payable: r['has_bank'] == true);
+    // Drivers are tappable → drill into the orders that make up this payout.
+    if (r['entity_type'] == 'driver') {
+      return InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _showDriverOrders(
+          (r['entity_id'] ?? '').toString(),
+          (r['entity_name'] ?? 'Driver').toString(),
+        ),
+        child: w,
+      );
+    }
+    return w;
+  }
+
+  /// Bottom sheet: the orders making up this driver's payout, with the amount
+  /// the driver earns on each.
+  Future<void> _showDriverOrders(String driverId, String name) async {
+    if (driverId.isEmpty) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => _DriverPayoutOrdersSheet(driverId: driverId, name: name),
+    );
   }
 
   Widget _row(Map<String, dynamic> r, {required bool payable, bool owes = false}) {
@@ -538,5 +566,178 @@ class _AdminPayoutBatchScreenState
     } finally {
       if (mounted) setState(() => _running = false);
     }
+  }
+}
+
+// ── Driver payout orders detail sheet ──────────────────────────────────────
+/// Shows the orders that make up a driver's current payout and the amount the
+/// driver earns on each (base + tip + boost = total), via admin_driver_payout_orders.
+class _DriverPayoutOrdersSheet extends StatefulWidget {
+  final String driverId;
+  final String name;
+  const _DriverPayoutOrdersSheet({required this.driverId, required this.name});
+
+  @override
+  State<_DriverPayoutOrdersSheet> createState() =>
+      _DriverPayoutOrdersSheetState();
+}
+
+class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
+  static final _sym = AppConstants.currencySymbol;
+  late Future<List<Map<String, dynamic>>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final res = await SupabaseConfig.client.rpc(
+      'admin_driver_payout_orders',
+      params: {'p_driver_id': widget.driverId},
+    );
+    return List<Map<String, dynamic>>.from(res as List);
+  }
+
+  String _money(dynamic v) =>
+      '$_sym${((v as num?)?.toDouble() ?? 0).toStringAsFixed(2)}';
+
+  String _date(dynamic iso) {
+    final d = DateTime.tryParse(iso?.toString() ?? '')?.toLocal();
+    if (d == null) return '';
+    const m = [
+      'Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'
+    ];
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final ap = d.hour < 12 ? 'AM' : 'PM';
+    return '${m[d.month - 1]} ${d.day}, $h:${d.minute.toString().padLeft(2, '0')} $ap';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16, right: 16, top: 12,
+          bottom: 16 + MediaQuery.of(context).padding.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40, height: 4,
+                decoration: BoxDecoration(
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('${widget.name} — delivery orders',
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text('Orders this payout covers, and the driver pay per order',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            const SizedBox(height: 12),
+            FutureBuilder<List<Map<String, dynamic>>>(
+              future: _future,
+              builder: (context, snap) {
+                if (snap.connectionState != ConnectionState.done) {
+                  return const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (snap.hasError) {
+                  return Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text('Could not load orders: ${snap.error}',
+                        style: const TextStyle(color: Color(0xFFEF4444))),
+                  );
+                }
+                final rows = snap.data ?? const [];
+                if (rows.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text('No delivery orders for this period.',
+                        style: TextStyle(color: scheme.onSurfaceVariant)),
+                  );
+                }
+                final total = rows.fold<double>(
+                    0, (s, r) => s + ((r['total_payout'] as num?)?.toDouble() ?? 0));
+                return Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final r in rows) _orderTile(context, r),
+                      const Divider(height: 20),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('${rows.length} orders',
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                          Text(_money(total),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF6366F1))),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _orderTile(BuildContext context, Map<String, dynamic> r) {
+    final scheme = Theme.of(context).colorScheme;
+    final tip = (r['tip'] as num?)?.toDouble() ?? 0;
+    final boost = (r['boost_pay'] as num?)?.toDouble() ?? 0;
+    final receipt = (r['receipt_number'] ?? '—').toString();
+    final km = (r['distance_km'] as num?)?.toDouble() ?? 0;
+    final parts = <String>[
+      'Base ${_money(r['base_pay'])}',
+      if (tip > 0.001) 'Tip ${_money(tip)}',
+      if (boost > 0.001) 'Boost ${_money(boost)}',
+      if (km > 0.001) '${km.toStringAsFixed(1)} km',
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(receipt,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13)),
+                const SizedBox(height: 2),
+                Text(_date(r['earned_at']),
+                    style: TextStyle(
+                        fontSize: 11.5, color: scheme.onSurfaceVariant)),
+                const SizedBox(height: 2),
+                Text(parts.join('  ·  '),
+                    style: TextStyle(
+                        fontSize: 11, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(_money(r['total_payout']),
+              style: const TextStyle(
+                  fontWeight: FontWeight.w800, fontSize: 14)),
+        ],
+      ),
+    );
   }
 }
