@@ -133,7 +133,10 @@ Deno.serve(async (request) => {
     const userCoupon = userCouponAny;
     // Bridge: insert into promo_codes so future lookups hit path 1
     const bridgeId = crypto.randomUUID();
-    await admin.from("promo_codes").insert({
+    // Upsert so a concurrent/repeat validation doesn't error on the unique code.
+    // (`.insert().onConflict().ignore()` is not valid supabase-js v2 — it threw
+    // and 500'd every loyalty/user_coupon code the moment this path was hit.)
+    await admin.from("promo_codes").upsert({
       id: bridgeId,
       code: userCoupon.code,
       description: userCoupon.reason ?? "AI-generated coupon",
@@ -144,7 +147,7 @@ Deno.serve(async (request) => {
       usage_count: 0,
       is_active: true,
       expires_at: userCoupon.expires_at,
-    }).onConflict("code").ignore();
+    }, { onConflict: "code", ignoreDuplicates: true });
 
     const discount = Math.round(subtotal * userCoupon.discount_percent / 100 * 100) / 100;
     return json({
