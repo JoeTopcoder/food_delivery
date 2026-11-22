@@ -298,6 +298,30 @@ class NotificationService {
             );
             break;
           case Event.actionCallDecline:
+            // Declining on the CallKit / call notification only dismissed it
+            // locally — the caller kept ringing until timeout. Mark the call
+            // declined (only while still ringing, so a race with an answer on
+            // another path can't flip an accepted call).
+            final declineExtra =
+                event.body['extra'] as Map<dynamic, dynamic>? ?? const {};
+            final declinedId =
+                (declineExtra['call_id'] ?? event.body['id'])?.toString();
+            if (declinedId != null && declinedId.isNotEmpty) {
+              Supabase.instance.client
+                  .from('calls')
+                  .update({
+                    'status': 'declined',
+                    'ended_at': DateTime.now().toUtc().toIso8601String(),
+                    'agora_token': null,
+                  })
+                  .eq('id', declinedId)
+                  .eq('status', 'ringing')
+                  .then((_) {}, onError: (Object e) {
+                    AppLogger.error('Error marking call declined: $e');
+                  });
+            }
+            FlutterCallkitIncoming.endAllCalls();
+            break;
           case Event.actionCallEnded:
             FlutterCallkitIncoming.endAllCalls();
             break;
