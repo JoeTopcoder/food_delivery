@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -167,11 +168,23 @@ class AuthService {
     const webClientId =
         '379314267431-qg34f9rs5ms8bkpq298o1cn7prnqv7eu.apps.googleusercontent.com';
 
+    // iOS OAuth client ID (com.sevendash.app). On iOS the native GoogleSignIn SDK
+    // REQUIRES an iOS client ID — without it the SDK aborts and crashes the app
+    // the moment the button is tapped. Android does not need this (it uses
+    // google-services.json + the SHA-1), so we pass it on iOS only. The reversed
+    // form of this ID must also be a CFBundleURLScheme in ios/Runner/Info.plist.
+    const iosClientId =
+        '379314267431-5b9ca255dt5g52rq30qv5puv0mofhib2.apps.googleusercontent.com';
+
     AppLogger.info('[Google] sign-in started — platform: $defaultTargetPlatform');
 
     GoogleSignIn? googleSignIn;
     try {
-      googleSignIn = GoogleSignIn(serverClientId: webClientId);
+      googleSignIn = GoogleSignIn(
+        serverClientId: webClientId,
+        clientId:
+            defaultTargetPlatform == TargetPlatform.iOS ? iosClientId : null,
+      );
 
       // Silently clear any stale cached account so the account picker always shows.
       try {

@@ -37,9 +37,9 @@
 			<string>Google Sign-In</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<!-- Replace with REVERSED_CLIENT_ID from your GoogleService-Info.plist
-				     e.g. com.googleusercontent.apps.379314267431-XXXXXXXXXX -->
-				<string>com.googleusercontent.apps.REPLACE_WITH_REVERSED_CLIENT_ID</string>
+				<!-- Reversed iOS OAuth client ID (com.sevendash.app). Must match the
+				     clientId passed to GoogleSignIn on iOS in auth_service.dart. -->
+				<string>com.googleusercontent.apps.379314267431-5b9ca255dt5g52rq30qv5puv0mofhib2</string>
 			</array>
 		</dict>
 		<dict>
