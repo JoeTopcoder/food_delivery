@@ -148,14 +148,30 @@ class AgoraService {
       );
       await _engine!.enableAudio();
       await _engine!.disableVideo();
-      // Default call audio to the built-in SPEAKER, not earpiece/Bluetooth.
-      // A connected Bluetooth device that doesn't properly support the voice
-      // (SCO) profile — common with cheap earbuds, speakers and car systems —
-      // otherwise hijacks the call and deadlocks the mic, leaving both parties
-      // silent and the call "connection failed". Forcing the speaker keeps the
-      // call on the phone's own mic/speaker, which always works. Users can
-      // still switch to earpiece with the in-call toggle.
-      await _engine!.setDefaultAudioRouteToSpeakerphone(true);
+
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        // iOS: the native `hotbite/call_audio` channel owns the AVAudioSession.
+        // When BOTH Agora and our native code mutate the session/route, Agora
+        // dereferences a freed audio-route object → EXC_BAD_ACCESS (null
+        // audio-route) crash on an incoming/active call. Fully restrict the SDK
+        // from touching the Audio Session; the app drives category, activation
+        // and speaker/earpiece routing natively instead. (iOS-only API.)
+        try {
+          await _engine!.setAudioSessionOperationRestriction(
+            AudioSessionOperationRestriction
+                .audioSessionOperationRestrictionAll,
+          );
+        } catch (_) {/* best-effort */}
+      } else {
+        // Android: default call audio to the built-in SPEAKER, not
+        // earpiece/Bluetooth. A connected Bluetooth device that doesn't
+        // properly support the voice (SCO) profile — common with cheap earbuds,
+        // speakers and car systems — otherwise hijacks the call and deadlocks
+        // the mic, leaving both parties silent. Forcing the speaker keeps the
+        // call on the phone's own mic/speaker. Users can still switch to
+        // earpiece with the in-call toggle. (On iOS this is done natively.)
+        await _engine!.setDefaultAudioRouteToSpeakerphone(true);
+      }
 
       _initialized = true;
       if (kDebugMode) debugPrint('AgoraService: engine ready');
@@ -280,6 +296,10 @@ class AgoraService {
   void setMuted(bool muted) => _engine?.muteLocalAudioStream(muted);
   void setSpeaker(bool speaker) {
     _speakerOn = speaker;
+    // iOS routes speaker/earpiece through the native hotbite/call_audio channel
+    // (AVAudioSession.overrideOutputAudioPort). Letting Agora also set the route
+    // here races the native override and crashes the SDK on a freed route.
+    if (defaultTargetPlatform == TargetPlatform.iOS) return;
     _engine?.setEnableSpeakerphone(speaker);
   }
   void setVolumes() {
@@ -295,7 +315,10 @@ class AgoraService {
     await _engine!.muteAllRemoteAudioStreams(false);
     // Force the speaker route on join so a flaky Bluetooth SCO device can never
     // take over the call and silence it. The in-call toggle can switch later.
-    await _engine!.setEnableSpeakerphone(true);
+    // iOS does this natively (Agora must not touch the route — see init).
+    if (defaultTargetPlatform != TargetPlatform.iOS) {
+      await _engine!.setEnableSpeakerphone(true);
+    }
   }
 
   /// Re-assert the audio route once the remote party joins. On iOS a Bluetooth
@@ -311,9 +334,13 @@ class AgoraService {
       await _engine!.muteLocalAudioStream(false);
       await _engine!.muteAllRemoteAudioStreams(false);
       // Flip then restore to kick the session off a stuck BT (SCO) route.
-      await _engine!.setEnableSpeakerphone(!_speakerOn);
-      await Future.delayed(const Duration(milliseconds: 150));
-      await _engine!.setEnableSpeakerphone(_speakerOn);
+      // iOS owns the route natively — Agora flipping it here races the native
+      // override and crashes the SDK (null audio-route), so skip on iOS.
+      if (defaultTargetPlatform != TargetPlatform.iOS) {
+        await _engine!.setEnableSpeakerphone(!_speakerOn);
+        await Future.delayed(const Duration(milliseconds: 150));
+        await _engine!.setEnableSpeakerphone(_speakerOn);
+      }
       setVolumes();
     } catch (_) {/* best-effort */}
   }

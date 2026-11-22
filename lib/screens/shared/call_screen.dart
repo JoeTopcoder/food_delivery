@@ -216,6 +216,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
     // 4. Caller joins immediately; receiver joins after accepting
     if (widget.isCaller || _callStatus == CallStatus.accepted) {
+      // iOS owns the AVAudioSession (Agora is restricted from it — see
+      // AgoraService.init), so activate the native playAndRecord session BEFORE
+      // joining, otherwise mic capture can start against an inactive session and
+      // the call is silent until the post-join activation lands.
+      await _activateIosAudio();
+      if (!mounted) return;
       // Use the token already being fetched in parallel (0b) so joining isn't
       // blocked on a cold server round-trip.
       _token ??= await tokenFuture;
