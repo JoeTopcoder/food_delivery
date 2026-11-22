@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:permission_handler/permission_handler.dart';
 import '../../config/app_constants.dart';
 
@@ -32,7 +34,22 @@ class AgoraService {
   RtcEngine? get engine => _engine;
 
   // ── Request microphone permission ────────────────────────────────────────
+  static const MethodChannel _callAudioChannel =
+      MethodChannel('hotbite/call_audio');
+
   Future<bool> requestMicPermission() async {
+    // iOS: ask AVFoundation directly (see AppDelegate "requestMicPermission").
+    // permission_handler's iOS microphone support depends on a build-time flag
+    // and silently reports "denied" without prompting when it is missing.
+    if (!kIsWeb && Platform.isIOS) {
+      try {
+        final granted =
+            await _callAudioChannel.invokeMethod<bool>('requestMicPermission');
+        if (granted != null) return granted;
+      } catch (e) {
+        if (kDebugMode) debugPrint('AgoraService: native mic request failed: $e');
+      }
+    }
     final status = await Permission.microphone.request();
     return status.isGranted;
   }

@@ -1200,10 +1200,30 @@ class _CallScreenState extends ConsumerState<CallScreen>
     }
 
     if (hasFailed) {
-      return Text(
-        'Connection failed',
-        style: const TextStyle(color: Color(0xFFEF4444), fontSize: 13),
-        textAlign: TextAlign.center,
+      // Show the actual stage that failed under the headline — a bare
+      // "Connection failed" made field reports impossible to diagnose.
+      final reason = _stageError!;
+      final detail = reason == 'Microphone permission denied'
+          ? 'Microphone access is off. Turn it on in Settings › HotBite › Microphone.'
+          : reason;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Connection failed',
+            style: TextStyle(color: Color(0xFFEF4444), fontSize: 13),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            detail,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 12,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
       );
     }
 

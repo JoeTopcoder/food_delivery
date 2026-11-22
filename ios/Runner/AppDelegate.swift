@@ -79,6 +79,21 @@ import flutter_callkit_incoming
         case "deactivate":
           self?.configureCallAudio(active: false, speaker: false)
           result(true)
+        case "requestMicPermission":
+          // Ask iOS directly instead of via permission_handler: that plugin only
+          // compiles microphone support in when a build-time flag is set
+          // (Podfile macro under CocoaPods; Info.plist discovery under SwiftPM,
+          // which fails for Xcode.app archives). Without it, calls failed with
+          // "Microphone permission denied" and iOS never showed the prompt.
+          // Returns the current answer immediately if already decided.
+          let reply: (Bool) -> Void = { granted in
+            DispatchQueue.main.async { result(granted) }
+          }
+          if #available(iOS 17.0, *) {
+            AVAudioApplication.requestRecordPermission(completionHandler: reply)
+          } else {
+            AVAudioSession.sharedInstance().requestRecordPermission(reply)
+          }
         default:
           result(FlutterMethodNotImplemented)
         }
