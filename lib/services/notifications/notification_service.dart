@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../../widgets/driver/driver_order_alert.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -457,6 +457,18 @@ class NotificationService {
     // permission denied), but we still record the device platform.
     final token = await getFCMToken();
     await _saveTokenToSupabase(token);
+
+    // iOS: the VoIP token is also needed for CallKit ringing. initialize() runs
+    // before login, when _saveVoipToken can't write (no user yet), so a fresh
+    // sign-in would otherwise leave users.voip_token empty until next launch.
+    if (!kIsWeb && Platform.isIOS) {
+      try {
+        final voip = await FlutterCallkitIncoming.getDevicePushTokenVoIP();
+        if (voip is String && voip.isNotEmpty) await _saveVoipToken(voip);
+      } catch (e) {
+        AppLogger.error('Error reading VoIP token: $e');
+      }
+    }
   }
 
   /// The platform this app instance is running on, for the admin customer view.

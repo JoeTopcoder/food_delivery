@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio/just_audio.dart';
 import '../../models/comms/chat_model.dart';
 import '../../models/ordering/order_model.dart';
 import '../../models/catalog/restaurant_model.dart';
@@ -51,6 +52,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
   int _seconds = 0;
   Timer? _durationTimer;
   Timer? _ringTimer;
+  AudioPlayer? _ringPlayer;
 
   // ── Audio controls ─────────────────────────────────────────────────────────
   bool _isMuted = false;
@@ -162,6 +164,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
     NotificationService.onCallCancelled = null;
     _durationTimer?.cancel();
     _ringTimer?.cancel();
+    _disposeRingtone();
     _remoteLeftTimer?.cancel();
     _connectTimeoutTimer?.cancel();
     _fallback.dispose();
@@ -776,8 +779,51 @@ class _CallScreenState extends ConsumerState<CallScreen>
   }
 
   // ── Ringing helpers ────────────────────────────────────────────────────────
+  // Role-based ringtone for the receiver (same sounds Android plays natively).
+  String get _ringtoneAsset {
+    switch (widget.callerRole) {
+      case 'driver':
+        return 'assets/sounds/hotbite_ring_driver.mp3';
+      case 'restaurant':
+        return 'assets/sounds/hotbite_ring_restaurant.mp3';
+      case 'customer':
+        return 'assets/sounds/hotbite_ring_customer.mp3';
+      default:
+        return 'assets/sounds/call_ringtone.wav';
+    }
+  }
+
+  Future<void> _playRingtone() async {
+    // Only the receiver hears a ringtone, and never after answering on CallKit.
+    if (widget.isCaller || widget.autoAccept) return;
+    final player = AudioPlayer();
+    _ringPlayer = player;
+    try {
+      await player.setAsset(_ringtoneAsset);
+      await player.setLoopMode(LoopMode.one);
+      // Ringing may have stopped (answered/declined) while the asset loaded.
+      if (_ringPlayer != player || _callStatus != CallStatus.ringing) {
+        await player.dispose();
+        return;
+      }
+      // Not awaited: play() completes only when playback stops.
+      unawaited(player.play());
+    } catch (e) {
+      if (kDebugMode) debugPrint('Ringtone failed: $e');
+    }
+  }
+
+  void _disposeRingtone() {
+    final player = _ringPlayer;
+    _ringPlayer = null;
+    if (player != null) {
+      player.stop().whenComplete(player.dispose);
+    }
+  }
+
   void _startRinging() {
     _pulseCtrl.repeat(reverse: true);
+    _playRingtone();
     HapticFeedback.mediumImpact();
     _ringTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (_callStatus == CallStatus.ringing && mounted) {
@@ -799,6 +845,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
   void _stopRinging() {
     _ringTimer?.cancel();
     _ringTimer = null;
+    _disposeRingtone();
     _pulseCtrl
       ..stop()
       ..reset();

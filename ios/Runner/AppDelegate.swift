@@ -7,6 +7,18 @@ import flutter_callkit_incoming
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, PKPushRegistryDelegate {
+  // Must be retained for the app's lifetime: a PKPushRegistry held only in a
+  // local variable is deallocated when didFinishLaunching returns, after which
+  // iOS delivers no VoIP token updates and no incoming VoIP pushes at all.
+  private var voipRegistry: PKPushRegistry?
+
+  // Headless engine that hosts only the CallKit plugin when a VoIP push wakes
+  // the app with no UI scene (see ensureCallkitPlugin).
+  private var voipEngine: FlutterEngine?
+
+  // Same UserDefaults key flutter_callkit_incoming reads in getDevicePushTokenVoIP.
+  private static let voipTokenDefaultsKey = "DevicePushTokenVoIP"
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -16,11 +28,30 @@ import flutter_callkit_incoming
     // ── Register for PushKit VoIP pushes ────────────────────────────────────
     // This is what lets iOS wake the app and ring (via CallKit) on an incoming
     // call even when the app is backgrounded or the phone is locked.
-    let voipRegistry = PKPushRegistry(queue: DispatchQueue.main)
-    voipRegistry.delegate = self
-    voipRegistry.desiredPushTypes = [PKPushType.voIP]
+    let registry = PKPushRegistry(queue: DispatchQueue.main)
+    registry.delegate = self
+    registry.desiredPushTypes = [PKPushType.voIP]
+    voipRegistry = registry
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  // The CallKit plugin instance is normally created when plugins register on
+  // the implicit engine — which only exists once a UI scene connects. A VoIP
+  // push that launches a killed app in the background has no scene, so the
+  // plugin would be nil and the call never reported to CallKit; iOS then
+  // terminates the app and, after repeated misses, stops delivering VoIP pushes.
+  // Spin up a minimal headless engine hosting just that plugin. When the UI
+  // engine registers later, the plugin's sharePluginWithRegister reuses this
+  // same shared instance and attaches the UI engine's channels to it.
+  private func ensureCallkitPlugin() {
+    guard SwiftFlutterCallkitIncomingPlugin.sharedInstance == nil else { return }
+    let engine = FlutterEngine(name: "hotbite_voip", project: nil, allowHeadlessExecution: true)
+    engine.run(withEntrypoint: "voipBackgroundMain")
+    if let registrar = engine.registrar(forPlugin: "FlutterCallkitIncomingVoIP") {
+      SwiftFlutterCallkitIncomingPlugin.register(with: registrar)
+    }
+    voipEngine = engine
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
@@ -92,11 +123,16 @@ import flutter_callkit_incoming
                     didUpdate pushCredentials: PKPushCredentials,
                     for type: PKPushType) {
     let deviceToken = pushCredentials.token.map { String(format: "%02x", $0) }.joined()
+    // Persist directly too: this can fire before plugins have registered, in
+    // which case the plugin call below is a no-op and the token would be lost.
+    // Dart reads it back via FlutterCallkitIncoming.getDevicePushTokenVoIP().
+    UserDefaults.standard.set(deviceToken, forKey: AppDelegate.voipTokenDefaultsKey)
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP(deviceToken)
   }
 
   func pushRegistry(_ registry: PKPushRegistry,
                     didInvalidatePushTokenFor type: PKPushType) {
+    UserDefaults.standard.set("", forKey: AppDelegate.voipTokenDefaultsKey)
     SwiftFlutterCallkitIncomingPlugin.sharedInstance?.setDevicePushTokenVoIP("")
   }
 
@@ -148,8 +184,17 @@ import flutter_callkit_incoming
     }
 
     // fromPushKit: true tells the plugin this came from a VoIP push so it reports
-    // to CallKit right away (satisfying iOS's requirement).
-    SwiftFlutterCallkitIncomingPlugin.sharedInstance?.showCallkitIncoming(data, fromPushKit: true)
-    completion()
+    // to CallKit right away (satisfying iOS's requirement). Make sure the plugin
+    // exists first (killed-app background launch), and only signal PushKit
+    // completion once CallKit has been told about the call.
+    ensureCallkitPlugin()
+    guard let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance else {
+      NSLog("HotBiteVoIP: CallKit plugin unavailable; call \(id) not reported")
+      completion()
+      return
+    }
+    plugin.showCallkitIncoming(data, fromPushKit: true) {
+      completion()
+    }
   }
 }
