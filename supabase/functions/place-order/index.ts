@@ -237,7 +237,12 @@ Deno.serve(async (request) => {
     const { data: u } = await admin
       .from("users").select("is_active").eq("id", userId).maybeSingle();
     if (u && u.is_active === false) {
-      return json({ error: "Your account has been suspended. Please contact support.", request_id: requestId }, 403);
+      return json({
+        error:
+          "Your account is currently on hold, so you can't place an order right now. Please reach out to us at sales@thehotbite.com and we'll be happy to help you get back ordering.",
+        code: "ACCOUNT_SUSPENDED",
+        request_id: requestId,
+      }, 403);
     }
   }
 

@@ -2,6 +2,15 @@
 String friendlyError(Object? error) {
   final msg = error.toString().toLowerCase();
 
+  // Blocked / suspended account (place-order returns code ACCOUNT_SUSPENDED).
+  if (msg.contains('account_suspended') ||
+      msg.contains('account is currently on hold') ||
+      msg.contains('account has been suspended')) {
+    return "Your account is currently on hold, so you can't place an order "
+        "right now. Please reach out to us at sales@thehotbite.com and we'll "
+        "be happy to help you get back ordering.";
+  }
+
   // Network / DNS
   if (msg.contains('socketexception') ||
       msg.contains('failed host lookup') ||

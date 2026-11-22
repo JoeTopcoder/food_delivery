@@ -205,6 +205,12 @@ class OrderService {
         AppLogger.error(
           'place-order FunctionException: status=${fe.status}, reason=${fe.reasonPhrase}, details=$raw',
         );
+        // A blocked/suspended account is also a 403 — surface the friendly
+        // message instead of treating it as a JWT error and retrying (which
+        // would swallow it into a generic "something went wrong").
+        if (raw.contains('ACCOUNT_SUSPENDED')) {
+          throw Exception('account_suspended');
+        }
         final isJwtError =
             fe.status == 401 ||
             fe.status == 403 ||
