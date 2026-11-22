@@ -2106,6 +2106,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
   }) async {
     if (_placingOrder) return;
 
+    // Re-read the outstanding debt FRESH at submit time. The wallet stream can be
+    // stale — e.g. an admin added a debt after the customer opened checkout — so
+    // the captured value may be 0 and the debt would be silently dropped from the
+    // order (never charged, never cleared). The DB is authoritative.
+    try {
+      final uid = ref.read(currentUserIdProvider);
+      if (uid != null) {
+        final row = await SupabaseConfig.client
+            .from('wallets')
+            .select('debt_balance')
+            .eq('user_id', uid)
+            .maybeSingle();
+        outstandingDebt = (row?['debt_balance'] as num?)?.toDouble() ?? 0;
+      }
+    } catch (_) {/* keep the value passed in */}
+
     final grandTotal = total + outstandingDebt;
 
     // Wallet: block order if balance is too low (must cover order + outstanding debt)
