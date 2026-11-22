@@ -36,19 +36,23 @@ BEGIN
          coalesce(trim(d.bank_account_number),'') <> '',
          round((d.total_earnings - coalesce(d.total_paid_out,0))::numeric, 2),
          de.cnt,
-         de.total
+         -- Delivery pay for THIS period = the unpaid balance being paid now.
+         round((d.total_earnings - coalesce(d.total_paid_out,0))::numeric, 2)
   FROM drivers d
+  -- Count only the most-recent (unpaid) deliveries whose running total makes up
+  -- the balance being paid this run — not the driver's lifetime deliveries.
   LEFT JOIN LATERAL (
-    SELECT count(*)::integer AS cnt,
-           round(coalesce(sum(e.total_payout),0)::numeric, 2) AS total
-    FROM driver_earnings e
-    WHERE e.driver_id = d.id
-      AND e.earned_at > coalesce(
-            (SELECT max(pb.created_at)
-             FROM payout_batch_items pbi
-             JOIN payout_batches pb ON pb.id = pbi.batch_id
-             WHERE pbi.entity_id = d.id AND pbi.entity_type = 'driver'),
-            '-infinity'::timestamptz)
+    SELECT count(*)::integer AS cnt
+    FROM (
+      SELECT sum(e.total_payout) OVER (
+               ORDER BY e.earned_at DESC
+               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running,
+             e.total_payout
+      FROM driver_earnings e
+      WHERE e.driver_id = d.id
+    ) s
+    WHERE (s.running - s.total_payout)
+          < (d.total_earnings - coalesce(d.total_paid_out,0))
   ) de ON true
   WHERE d.user_id IS NOT NULL
     AND ((d.total_earnings - coalesce(d.total_paid_out,0)) > 0.005
