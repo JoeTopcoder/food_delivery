@@ -2567,23 +2567,38 @@ class _AdminOrderOptionsButton extends StatelessWidget {
     ];
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('Select Option',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          ),
-          for (final it in items)
-            ListTile(
-              leading: Icon(it.$1, color: const Color(0xFF4F46E5)),
-              title: Text(it.$2),
-              onTap: () { Navigator.pop(ctx); it.$3(); },
+        child: ConstrainedBox(
+          // Cap the sheet so a long option list never overflows the screen;
+          // the options scroll within this height on small devices.
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Select Option',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             ),
-          const SizedBox(height: 8),
-        ]),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final it in items)
+                    ListTile(
+                      leading: Icon(it.$1, color: const Color(0xFF4F46E5)),
+                      title: Text(it.$2),
+                      onTap: () { Navigator.pop(ctx); it.$3(); },
+                    ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }
