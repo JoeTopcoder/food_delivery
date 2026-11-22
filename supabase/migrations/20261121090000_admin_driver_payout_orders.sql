@@ -54,7 +54,8 @@ BEGIN
     WHERE e.driver_id = p_driver_id
   ) s
   LEFT JOIN orders o ON o.id = s.order_id
-  WHERE (s.running - s.total_payout) < coalesce(v_balance, 0)
+  -- Orders that fit within the amount owed (no overshoot), matching the row.
+  WHERE s.running <= coalesce(v_balance, 0) + 0.005
   ORDER BY s.earned_at DESC;
 END;
 $function$;

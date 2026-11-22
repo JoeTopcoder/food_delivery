@@ -53,8 +53,9 @@ BEGIN
       FROM driver_earnings e
       WHERE e.driver_id = d.id
     ) s
-    WHERE (s.running - s.total_payout)
-          < (d.total_earnings - coalesce(d.total_paid_out,0))
+    -- The most-recent orders that FIT within the amount owed (no overshoot), so
+    -- delivery pay never exceeds the actual payout.
+    WHERE s.running <= (d.total_earnings - coalesce(d.total_paid_out,0)) + 0.005
   ) de ON true
   WHERE d.user_id IS NOT NULL
     AND ((d.total_earnings - coalesce(d.total_paid_out,0)) > 0.005
