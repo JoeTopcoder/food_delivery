@@ -770,17 +770,8 @@ class _AppLaunchSplashState extends ConsumerState<AppLaunchSplash> {
                 child: VideoPlayer(_videoController!),
               ),
             ),
-          // HotBite logo, centered on top of the video / black frame.
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 40),
-              child: Image.asset(
-                'assets/images/hotbite_logo.png',
-                fit: BoxFit.contain,
-                errorBuilder: (_, __, ___) => const HotBiteMark(size: 168),
-              ),
-            ),
-          ),
+          // No logo overlay: the intro video already shows the HotBite logo, and
+          // a static logo on top doubled it (two overlapping logos).
         ],
       ),
     );
