@@ -60,7 +60,7 @@ class _AdminPayoutBatchScreenState
 
     final b = StringBuffer();
     b.writeln(
-        'Type,Name,Account Holder,Bank,Branch,Account Number,Account Type,Amount');
+        'Type,Name,Account Holder,Bank,Branch,Account Number,Account Type,Amount,Deliveries,Delivery Pay');
     for (final r in rows) {
       b.writeln([
         esc(r['entity_type']),
@@ -71,6 +71,10 @@ class _AdminPayoutBatchScreenState
         esc(r['bank_account_number']),
         esc(r['bank_account_type']),
         esc(((r['amount'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)),
+        esc((r['delivery_count'] as num?)?.toInt() ?? ''),
+        esc(r['delivery_earnings'] != null
+            ? ((r['delivery_earnings'] as num).toDouble()).toStringAsFixed(2)
+            : ''),
       ].join(','));
     }
     return b.toString();
@@ -394,6 +398,27 @@ class _AdminPayoutBatchScreenState
                     color: payable ? scheme.onSurfaceVariant : const Color(0xFFEF4444),
                   ),
                 ),
+                // Drivers: show the delivery pay this payout covers.
+                if (isDriver &&
+                    ((r['delivery_count'] as num?)?.toInt() ?? 0) > 0) ...[
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      const Icon(Icons.delivery_dining_rounded,
+                          size: 13, color: Color(0xFF6366F1)),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${(r['delivery_count'] as num).toInt()} deliveries · '
+                        '$_sym${((r['delivery_earnings'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} delivery pay',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF6366F1),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
