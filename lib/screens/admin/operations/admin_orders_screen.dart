@@ -1649,9 +1649,16 @@ class _AssignDriverSheetState extends ConsumerState<_AssignDriverSheet> {
 // Shows the vertical (Food/Grocery), customer, store, address, payment, totals,
 // and the itemised line items (fetched on open).
 
-class _OrderDetailSheet extends ConsumerWidget {
+class _OrderDetailSheet extends ConsumerStatefulWidget {
   final Map<String, dynamic> order;
   const _OrderDetailSheet({required this.order});
+
+  @override
+  ConsumerState<_OrderDetailSheet> createState() => _OrderDetailSheetState();
+}
+
+class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
+  Map<String, dynamic> get order => widget.order;
 
   bool get _isGrocery {
     final st = (order['restaurants'] as Map?)?['store_type']?.toString();
@@ -1686,7 +1693,7 @@ class _OrderDetailSheet extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final id = (order['id'] ?? '').toString();
     final shortId = id.length > 8 ? id.substring(0, 8) : id;
@@ -1947,7 +1954,15 @@ class _OrderDetailSheet extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
           ],
-          _AdminOrderOptionsButton(order: order),
+          _AdminOrderOptionsButton(
+            order: order,
+            // Rebuild the sheet after an options change (e.g. payment method)
+            // so the updated order is actually reflected, and refresh the list.
+            onChanged: () {
+              ref.invalidate(_adminAllOrdersProvider);
+              if (mounted) setState(() {});
+            },
+          ),
           const SizedBox(height: 16),
           _AdminMoneyActions(order: order),
         ],
@@ -2524,7 +2539,10 @@ class _ServerOrderSearchState extends State<_ServerOrderSearch> {
 // ── Admin per-order options menu (Notes, Block, Edit Order/Fee, etc.) ────────
 class _AdminOrderOptionsButton extends StatelessWidget {
   final Map<String, dynamic> order;
-  const _AdminOrderOptionsButton({required this.order});
+  /// Called after an option changes the order, so the parent sheet/list can
+  /// rebuild and reflect the change (e.g. a new payment method).
+  final VoidCallback? onChanged;
+  const _AdminOrderOptionsButton({required this.order, this.onChanged});
 
   String get _orderId => (order['id'] ?? '').toString();
   String? get _userId => order['user_id']?.toString();
@@ -2734,6 +2752,7 @@ class _AdminOrderOptionsButton extends StatelessWidget {
       order['delivery_fee'] = m['delivery_fee'] ?? fee;
       order['tax_amount'] = m['tax_amount'] ?? order['tax_amount'];
       order['total_amount'] = m['total_amount'] ?? order['total_amount'];
+      onChanged?.call();
       if (context.mounted) _toast(context, 'Delivery fee updated');
     } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
   }
@@ -2758,6 +2777,8 @@ class _AdminOrderOptionsButton extends StatelessWidget {
     try {
       await _rpc('admin_change_payment_method', {'p_order_id': _orderId, 'p_method': chosen});
       order['payment_method'] = chosen;
+      if (chosen != 'cash') order['payment_status'] = 'completed';
+      onChanged?.call();
       if (context.mounted) _toast(context, 'Payment method → $chosen');
     } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
   }
