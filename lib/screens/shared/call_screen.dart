@@ -53,6 +53,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
   Timer? _durationTimer;
   Timer? _ringTimer;
   AudioPlayer? _ringPlayer;
+  // Pending ringtone teardown. On iOS the native channel must be the only thing
+  // touching AVAudioSession during the call (see AgoraService.init), so call
+  // audio activation waits for the ringtone player to fully stop first.
+  Future<void>? _ringtoneStopping;
 
   // ── Audio controls ─────────────────────────────────────────────────────────
   bool _isMuted = false;
@@ -505,6 +509,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
   Future<void> _activateIosAudio() async {
     if (!Platform.isIOS) return;
+    // Never reconfigure the session while the ringtone player is still
+    // releasing it — concurrent session mutation is what crashed Agora.
+    final stopping = _ringtoneStopping;
+    if (stopping != null) {
+      await stopping.timeout(const Duration(seconds: 2), onTimeout: () {});
+    }
     try {
       await _callAudioChannel.invokeMethod('activate', {'speaker': _isSpeaker});
     } catch (_) {/* best-effort */}
@@ -817,7 +827,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
     final player = _ringPlayer;
     _ringPlayer = null;
     if (player != null) {
-      player.stop().whenComplete(player.dispose);
+      _ringtoneStopping = player
+          .stop()
+          .whenComplete(player.dispose)
+          .catchError((Object _) {});
     }
   }
 

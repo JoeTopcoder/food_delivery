@@ -188,26 +188,30 @@ import flutter_callkit_incoming
     // push, so we report it and end it immediately: the ring stops at once
     // instead of hanging. (A new ring push and this cancel share the same call_id,
     // so endCall targets exactly the ringing call.)
-    let isCancel = (p["type"] as? String) == "call_cancelled"
-      || (p["cancel"] as? String) == "true"
-    if isCancel {
-      let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance
-      plugin?.showCallkitIncoming(data, fromPushKit: true)
-      plugin?.endCall(data)
-      completion()
-      return
-    }
-
-    // fromPushKit: true tells the plugin this came from a VoIP push so it reports
-    // to CallKit right away (satisfying iOS's requirement). Make sure the plugin
-    // exists first (killed-app background launch), and only signal PushKit
-    // completion once CallKit has been told about the call.
+    // Both the ring and the cancel must report to CallKit, so make sure the
+    // plugin exists first — a cancel is most useful precisely when the app was
+    // killed, which is when the plugin would otherwise be nil (no UI scene).
     ensureCallkitPlugin()
     guard let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance else {
       NSLog("HotBiteVoIP: CallKit plugin unavailable; call \(id) not reported")
       completion()
       return
     }
+
+    let isCancel = (p["type"] as? String) == "call_cancelled"
+      || (p["cancel"] as? String) == "true"
+    if isCancel {
+      // Report, then end once CallKit has registered it (reporting is async).
+      plugin.showCallkitIncoming(data, fromPushKit: true) {
+        plugin.endCall(data)
+        completion()
+      }
+      return
+    }
+
+    // fromPushKit: true tells the plugin this came from a VoIP push so it reports
+    // to CallKit right away (satisfying iOS's requirement). Only signal PushKit
+    // completion once CallKit has been told about the call.
     plugin.showCallkitIncoming(data, fromPushKit: true) {
       completion()
     }
