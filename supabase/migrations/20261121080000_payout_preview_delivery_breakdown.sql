@@ -36,13 +36,15 @@ BEGIN
          coalesce(trim(d.bank_account_number),'') <> '',
          round((d.total_earnings - coalesce(d.total_paid_out,0))::numeric, 2),
          de.cnt,
-         -- Delivery pay for THIS period = the unpaid balance being paid now.
-         round((d.total_earnings - coalesce(d.total_paid_out,0))::numeric, 2)
+         -- Delivery pay = sum of the SAME period orders the drill-down lists, so
+         -- the row total matches the detail sheet (and grocery orders count).
+         de.total
   FROM drivers d
-  -- Count only the most-recent (unpaid) deliveries whose running total makes up
-  -- the balance being paid this run — not the driver's lifetime deliveries.
+  -- The most-recent (unpaid) deliveries whose running total makes up the
+  -- balance being paid this run — not the driver's lifetime deliveries.
   LEFT JOIN LATERAL (
-    SELECT count(*)::integer AS cnt
+    SELECT count(*)::integer AS cnt,
+           round(coalesce(sum(s.total_payout),0)::numeric, 2) AS total
     FROM (
       SELECT sum(e.total_payout) OVER (
                ORDER BY e.earned_at DESC

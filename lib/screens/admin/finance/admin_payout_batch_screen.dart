@@ -435,13 +435,17 @@ class _AdminPayoutBatchScreenState
                       const Icon(Icons.delivery_dining_rounded,
                           size: 13, color: Color(0xFF6366F1)),
                       const SizedBox(width: 4),
-                      Text(
-                        '${(r['delivery_count'] as num).toInt()} deliveries · '
-                        '$_sym${((r['delivery_earnings'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} delivery pay',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF6366F1),
+                      Flexible(
+                        child: Text(
+                          '${(r['delivery_count'] as num).toInt()} deliveries · '
+                          '$_sym${((r['delivery_earnings'] as num?)?.toDouble() ?? 0).toStringAsFixed(2)} delivery pay',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF6366F1),
+                          ),
                         ),
                       ),
                     ],
