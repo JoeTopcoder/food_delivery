@@ -103,6 +103,15 @@ class DeliveryRegionService {
     });
   }
 
+  /// Whether [lat]/[lng] falls inside [region] — its drawn polygon when it has
+  /// one, otherwise its centre+radius circle. Shared by the customer zone
+  /// filter so restaurant listings and checkout gating agree on "inside".
+  static bool regionContains(DeliveryRegion region, double lat, double lng) {
+    if (region.hasPolygon) return _pointInPolygon(lat, lng, region.polygon!);
+    return _haversineKm(lat, lng, region.latitude, region.longitude) <=
+        region.radiusKm;
+  }
+
   /// Ray-casting point-in-polygon test.
   static bool _pointInPolygon(double lat, double lng, List<LatLng> polygon) {
     bool inside = false;

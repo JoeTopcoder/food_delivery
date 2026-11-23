@@ -10,6 +10,7 @@ import '../../models/ordering/master_order_model.dart';
 import '../../models/catalog/cart_recommendation_model.dart';
 import '../../services/catalog/catalog_cache.dart';
 import '../../services/food/restaurant_service.dart';
+import '../delivery/delivery_region_provider.dart';
 import '../../services/food/menu_service.dart';
 import '../../services/food/menu_category_service.dart';
 import '../../services/food/order_service.dart';
@@ -36,12 +37,22 @@ final conciergeScheduledAtProvider = StateProvider<DateTime?>((ref) => null);
 // order from. Watching rather than reading means changing your delivery address
 // re-runs the listings, which is what a customer expects to happen.
 final restaurantServiceProvider = Provider<RestaurantService>((ref) {
-  final address = ref.watch(selectedAddressProvider);
+  final userId = ref.watch(currentUserIdProvider);
   final user = ref.watch(currentUserProvider);
+  // Browse by the customer's DEFAULT delivery address (the one marked default),
+  // not the last-used one. Realtime — when they change which address is default
+  // the list re-runs for the new zone. Falls back to the account's own
+  // coordinates when no default address exists yet.
+  final address =
+      userId == null ? null : ref.watch(defaultAddressProvider(userId)).valueOrNull;
+  // Active delivery zones — when loaded, listings narrow to the customer's zone
+  // first, then the browse radius. Null until loaded → radius-only that once.
+  final regions = ref.watch(activeRegionsProvider).valueOrNull ?? const [];
   return RestaurantService(
     SupabaseConfig.client,
     originLat: address?.latitude ?? user?.latitude,
     originLng: address?.longitude ?? user?.longitude,
+    regions: regions,
   );
 });
 
@@ -50,8 +61,11 @@ final menuServiceProvider = Provider<MenuService>((ref) {
 });
 
 final menuCategoryServiceProvider = Provider<MenuCategoryService>((ref) {
-  final address = ref.watch(selectedAddressProvider);
+  final userId = ref.watch(currentUserIdProvider);
   final user = ref.watch(currentUserProvider);
+  // Same as restaurant browsing: measure from the DEFAULT delivery address.
+  final address =
+      userId == null ? null : ref.watch(defaultAddressProvider(userId)).valueOrNull;
   return MenuCategoryService(
     SupabaseConfig.client,
     originLat: address?.latitude ?? user?.latitude,
