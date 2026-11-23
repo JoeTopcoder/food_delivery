@@ -92,6 +92,7 @@ import 'screens/admin/marketing/admin_ai_banner_studio_screen.dart';
 import 'screens/admin/marketing/admin_social_media_screen.dart';
 import 'screens/admin/finance/admin_member_savings_report_screen.dart';
 import 'screens/admin/marketing/admin_referral_screen.dart';
+import 'screens/admin/core/admin_db_health_screen.dart';
 import 'screens/admin/core/admin_mfa_setup_screen.dart';
 import 'screens/admin/core/admin_gate.dart';
 import 'screens/company/my_company_screen.dart';
@@ -1233,6 +1234,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 builder: (context) => const RoleGuard(
                   allowedRoles: ['admin'],
                   child: AdminAccountingExportScreen(),
+                ),
+              );
+            case '/admin-db-health':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminDbHealthScreen(),
                 ),
               );
             case '/admin-analytics':

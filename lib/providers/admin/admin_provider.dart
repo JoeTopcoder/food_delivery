@@ -68,6 +68,26 @@ final adminIsSuperAdminProvider =
   }
 });
 
+/// Live system-health summary for the super-admin overview strip.
+/// Pulls the `admin_db_health()` RPC (connections + service signals) and the
+/// `admin-lookup` edge function (`host_metrics`: host CPU/RAM/disk) in parallel.
+/// Host metrics are allowed to fail softly (returns nulls for those fields).
+final dbHealthSummaryProvider =
+    riverpod_pkg.FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
+  final client = Supabase.instance.client;
+  Map<String, dynamic> host = {};
+  final rpcFuture = client.rpc('admin_db_health');
+  try {
+    final res =
+        await client.functions.invoke('admin-lookup', body: {'action': 'host_metrics'});
+    if (res.data is Map) host = Map<String, dynamic>.from(res.data as Map);
+  } catch (_) {
+    host = {};
+  }
+  final rpc = Map<String, dynamic>.from(await rpcFuture as Map);
+  return {'rpc': rpc, 'host': host};
+});
+
 /// Per-customer profile stats (wallet balance, order count/spend, last order)
 /// for the admin user-details view.
 final customerProfileProvider =
