@@ -38,6 +38,7 @@ import '../../../features/recipient/recipient_service.dart';
 import '../../../features/recipient/recipient_selector.dart';
 import '../../../utils/app_feedback_widgets.dart';
 import '../../../widgets/driver/outstanding_debt_banner.dart';
+import '../../../widgets/auth/phone_number_prompt.dart';
 import '../../../providers/catalog/recommendation_provider.dart';
 import '../../../providers/admin/decision_engine_provider.dart';
 import '../home/home_screen.dart' show activeAdForOrderProvider, clearActiveAd;
@@ -2105,6 +2106,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
     double companyServiceFee = 0,
   }) async {
     if (_placingOrder) return;
+
+    // Require a contact number before the order goes through, so the driver and
+    // admin can reach the customer. Shows the required phone dialog only if the
+    // account has none (e.g. an older Google/Apple sign-up); no-op otherwise.
+    await promptForPhoneIfMissing(context, ref);
+    if (!mounted) return;
 
     // Re-read the outstanding debt FRESH at submit time. The wallet stream can be
     // stale — e.g. an admin added a debt after the customer opened checkout — so
