@@ -391,6 +391,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String password,
     required String name,
     required String role,
+    String? phone,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
@@ -399,6 +400,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         password: password,
         name: name,
         role: role,
+        phone: phone,
       );
       AppLogger.info('Sign up successful');
       if (response.user != null) {

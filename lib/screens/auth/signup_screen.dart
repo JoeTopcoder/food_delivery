@@ -21,6 +21,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   bool _obscurePassword = true;
@@ -30,6 +31,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
+    _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -45,6 +47,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             password: _passwordController.text,
             name: _nameController.text.trim(),
             role: widget.role,
+            phone: _phoneController.text.trim(),
           );
       if (!mounted) return;
       final authState = ref.read(authNotifierProvider);
@@ -220,6 +223,26 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                         }
                         if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(v!)) {
                           return 'Please enter a valid email';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Phone number (required — used for orders, driver contact)
+                    _buildField(
+                      controller: _phoneController,
+                      label: 'Phone Number',
+                      icon: Icons.phone_outlined,
+                      keyboardType: TextInputType.phone,
+                      validator: (v) {
+                        final digits =
+                            (v ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+                        if (digits.isEmpty) {
+                          return 'Please enter your phone number';
+                        }
+                        if (digits.length < 7) {
+                          return 'Please enter a valid phone number';
                         }
                         return null;
                       },

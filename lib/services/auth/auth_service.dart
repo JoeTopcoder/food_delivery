@@ -22,6 +22,7 @@ class AuthService {
     required String password,
     required String name,
     required String role,
+    String? phone,
   }) async {
     try {
       AppLogger.info('Signing up user: $email with role: $role');
@@ -29,7 +30,7 @@ class AuthService {
       final response = await _supabaseClient.auth.signUp(
         email: email,
         password: password,
-        data: {'name': name, 'role': role},
+        data: {'name': name, 'role': role, if (phone != null) 'phone': phone},
       );
 
       if (response.user != null) {
@@ -39,6 +40,7 @@ class AuthService {
           email: email,
           name: name,
           role: role,
+          phone: phone,
         );
         AppLogger.info('User signed up successfully: $email');
       }
@@ -416,6 +418,7 @@ class AuthService {
     required String email,
     required String name,
     required String role,
+    String? phone,
   }) async {
     // The CHECK constraint on users.role allows
     // ('customer','driver','restaurant','admin'). Map any legacy 'user'
@@ -428,6 +431,7 @@ class AuthService {
         'name': name,
         'role': safeRole,
         'is_active': true,
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
         'updated_at': DateTime.now().toIso8601String(),
       });
       AppLogger.info('User profile created successfully');
