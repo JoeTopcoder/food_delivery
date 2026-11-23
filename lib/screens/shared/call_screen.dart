@@ -11,6 +11,8 @@ import '../../providers/comms/chat_provider.dart';
 import '../../providers/auth_user/user_provider.dart';
 import '../../services/social/agora_service.dart';
 import '../../services/call/call_fallback_service.dart';
+import '../../services/call/dialin_route_service.dart';
+import '../../config/supabase_config.dart';
 import '../../providers/platform/feature_providers.dart';
 import '../../services/notifications/notification_service.dart';
 import '../../utils/app_theme.dart';
@@ -81,6 +83,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
   Timer? _connectTimeoutTimer; // accepted-but-never-connected watchdog
   bool _rtcEverConnected = false;
   bool _fallbackEnabled = false;
+  // §3 no-mobile-data carrier dial-in: issued + cached while online so the rider
+  // can still reach the customer over carrier voice with no data.
+  final DialInRouteService _dialInService =
+      DialInRouteService(SupabaseConfig.client);
+  DialInRoute? _dialInRoute;
   bool _showPhoneButton = false; // manual "Connect by phone" after no-answer
   FallbackPhase _fallbackPhase = FallbackPhase.idle;
   String? _fallbackId;
@@ -137,6 +144,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
     // unaffected whether this is on or off.
     ref.read(callFallbackEnabledProvider.future).then((enabled) {
       if (mounted) setState(() => _fallbackEnabled = enabled);
+      // Driver only: issue + cache a no-data dial-in route while we have data,
+      // so it's available if the online fallback later fails without network.
+      if (enabled && widget.isCaller) _prepareDialInRoute();
     }).catchError((_) {});
 
     _listenForCallUpdates();
@@ -605,6 +615,26 @@ class _CallScreenState extends ConsumerState<CallScreen>
     }
   }
 
+  // §3: fetch+cache the dial-in route now (online), or fall back to a cached one.
+  Future<void> _prepareDialInRoute() async {
+    final orderId = widget.call.orderId;
+    if (orderId == null || orderId.isEmpty) return;
+    final route = await _dialInService.fetchAndCache(orderId) ??
+        await _dialInService.getCached(orderId);
+    if (mounted && route != null) setState(() => _dialInRoute = route);
+  }
+
+  // §3: open the native dialer to the HotBite relay number (works with no data).
+  // The PIN is shown so the rider can enter it when prompted.
+  Future<void> _dialInByPhone() async {
+    final route = _dialInRoute;
+    if (route == null || !route.isValid) return;
+    final ok = await _dialInService.dial(route);
+    if (!ok && mounted) {
+      AppSnackbar.error(context, 'Could not open the dialer.');
+    }
+  }
+
   // Driver-facing fallback status. NEVER shows a phone number.
   ({IconData icon, String title, String body}) _fallbackCopy() {
     switch (_fallbackPhase) {
@@ -680,6 +710,40 @@ class _CallScreenState extends ConsumerState<CallScreen>
             if (c.body.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(c.body, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+            ],
+            // §3: no-data carrier dial-in — offered when the online path failed
+            // / no answer and a valid route is cached. Works without network.
+            if ((_fallbackPhase == FallbackPhase.failed ||
+                    _fallbackPhase == FallbackPhase.customerNoAnswer) &&
+                (_dialInRoute?.isValid ?? false)) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('No internet? Call the customer over your phone line.',
+                        style: TextStyle(fontSize: 12.5, color: Colors.black87)),
+                    const SizedBox(height: 6),
+                    Text('When prompted, enter PIN  ${_dialInRoute!.pin}',
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _dialInByPhone,
+                        icon: const Icon(Icons.dialpad_rounded, size: 18),
+                        label: const Text('Call customer by phone (no data)'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
             const SizedBox(height: 14),
             Row(children: [

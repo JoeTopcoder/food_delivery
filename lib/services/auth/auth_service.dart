@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import '../call/dialin_route_service.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
@@ -77,6 +78,10 @@ class AuthService {
   Future<void> signOut() async {
     try {
       AppLogger.info('Signing out user');
+      // Clear any cached no-data dial-in routes (phone-fallback credentials).
+      try {
+        await DialInRouteService(_supabaseClient).clearAll();
+      } catch (_) {/* best-effort */}
       await _supabaseClient.auth.signOut();
       AppLogger.info('User signed out successfully');
     } catch (e) {
