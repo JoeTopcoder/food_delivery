@@ -984,7 +984,9 @@ class _DriverList extends StatelessWidget {
                     _FloatQuickBtn(
                       label: 'Full',
                       onTap: () {
-                        amountCtrl.text = floatAmount.toStringAsFixed(0);
+                        // Exact value (incl. cents) so a true full collect isn't
+                        // blocked by rounding leaving a few cents behind.
+                        amountCtrl.text = floatAmount.toStringAsFixed(2);
                         setDialogState(() {});
                       },
                     ),
@@ -1018,7 +1020,8 @@ class _DriverList extends StatelessWidget {
                   final collectAmt =
                       double.tryParse(amountCtrl.text.trim()) ?? 0;
                   if (collectAmt <= 0) return;
-                  if (collectAmt > floatAmount) {
+                  // Allow a cent of slack so rounding never blocks a full collect.
+                  if (collectAmt > floatAmount + 0.01) {
                     AppSnackbar.warning(
                       context,
                       'Amount exceeds outstanding float',
@@ -1028,7 +1031,8 @@ class _DriverList extends StatelessWidget {
                   Navigator.of(context).pop();
                   try {
                     final driverService = ref.read(driverServiceProvider);
-                    if (collectAmt >= floatAmount) {
+                    // Within a cent of the full float → clear it entirely to 0.
+                    if (collectAmt >= floatAmount - 0.01) {
                       await driverService.collectFloat(driver.id);
                     } else {
                       await driverService.collectFloat(

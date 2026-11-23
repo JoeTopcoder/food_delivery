@@ -24,6 +24,23 @@ function json(body: Record<string, unknown>, status = 200) {
   });
 }
 
+/// Caller's user id from the (verified) JWT in the Authorization header. Used to
+/// enforce codes assigned to a specific customer (promo_codes.target_user_id).
+function callerIdFromJwt(req: Request): string | null {
+  try {
+    const tok = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+    if (!tok) return null;
+    const part = tok.split(".")[1];
+    if (!part) return null;
+    const payload = JSON.parse(
+      atob(part.replace(/-/g, "+").replace(/_/g, "/")),
+    );
+    return (payload.sub as string) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -56,6 +73,13 @@ Deno.serve(async (request) => {
       // Already used / deactivated
       if (!promo.is_active) {
         return json({ valid: false, error: "This code has already been used." });
+      }
+      // Customer-specific code — only the assigned customer can redeem it.
+      if (promo.target_user_id) {
+        const callerId = callerIdFromJwt(request);
+        if (!callerId || callerId !== promo.target_user_id) {
+          return json({ valid: false, error: "This code isn't available for your account." });
+        }
       }
       // Restaurant scoping — a code tied to one restaurant (e.g. a banner
       // promotion) can't be redeemed against a different one.
