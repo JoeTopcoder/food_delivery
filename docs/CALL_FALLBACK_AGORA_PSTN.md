@@ -53,13 +53,16 @@ supabase db query --linked -f supabase/migrations/20261122090000_call_fallback_a
 
 ## Deploy functions
 ```
-supabase functions deploy call-lookup          # Agora inbound call-lookup (§3)
 supabase functions deploy call-fallback-request # §2 online path
+supabase functions deploy call-fallback-voice   # §3 inbound lookup is folded in (leg=lookup)
 ```
+> The Agora inbound call-lookup is served by `call-fallback-voice?leg=lookup`
+> (folded in to stay under the project's edge-function cap). It uses the Agora
+> lookup secret (fail closed), not the Twilio signature.
 
 ## Agora must configure
 - **Inbound call-lookup callback URL** (point Agora's gateway lookup at):
-  `https://<project>.supabase.co/functions/v1/call-lookup?secret=<AGORA_PSTN_LOOKUP_SECRET>`
+  `https://<project>.supabase.co/functions/v1/call-fallback-voice?leg=lookup&secret=<AGORA_PSTN_LOOKUP_SECRET>`
   (or send the secret as header `x-agora-lookup-secret`). The function **fails
   closed** if the secret isn't configured/matched.
 - Confirm the gateway **outbound** request/response shape and the inbound lookup

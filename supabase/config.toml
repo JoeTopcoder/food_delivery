@@ -488,11 +488,6 @@ verify_jwt = false
 [functions.call-fallback-voice]
 verify_jwt = false
 
-# Agora PSTN inbound call-lookup (no-data dial-in). Public provider callback —
-# authenticated inside the function via verifyLookupAuth (fail closed).
-[functions.call-lookup]
-verify_jwt = false
-
 [functions.approve-payout-request]
 verify_jwt = false
 
