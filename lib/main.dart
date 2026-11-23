@@ -89,6 +89,7 @@ import 'screens/admin/ai/admin_ai_panel_screen.dart';
 import 'screens/admin/ai/admin_ai_operations_screen.dart';
 import 'screens/admin/ai_staff/ai_staff_screens.dart';
 import 'screens/admin/marketing/admin_ai_banner_studio_screen.dart';
+import 'screens/admin/marketing/admin_social_media_screen.dart';
 import 'screens/admin/finance/admin_member_savings_report_screen.dart';
 import 'screens/admin/marketing/admin_referral_screen.dart';
 import 'screens/admin/core/admin_mfa_setup_screen.dart';
@@ -1263,6 +1264,10 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
               return MaterialPageRoute(
                 builder: (context) => const RoleGuard(
                   allowedRoles: ['admin'], child: AdminAiBannerStudioScreen()));
+            case '/admin-social-media':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'], child: AdminSocialMediaScreen()));
             case '/admin-member-savings':
               return MaterialPageRoute(
                 builder: (context) => const RoleGuard(
