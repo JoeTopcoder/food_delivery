@@ -1,4 +1,3 @@
-import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../services/platform/app_update_service.dart';
@@ -93,23 +92,13 @@ Future<void> showUpdatePromptIfNeeded(
   );
 }
 
-/// Opens the right store for the device. On Android it tries the market://
-/// scheme first (opens the Play Store app directly), then falls back to the
-/// configured https URL. On iOS it opens the configured App Store URL.
+/// Opens the configured store link. This is a OneLink (onelink.to) that
+/// auto-routes to the Play Store or App Store based on the device, so the same
+/// URL works for both platforms.
 Future<void> _openStore(String storeUrl) async {
+  if (storeUrl.isEmpty) return;
   try {
-    if (Platform.isAndroid) {
-      final market = Uri.parse(
-          'market://details?id=${AppUpdateService.androidPackageId}');
-      if (await canLaunchUrl(market)) {
-        await launchUrl(market, mode: LaunchMode.externalApplication);
-        return;
-      }
-    }
-    if (storeUrl.isNotEmpty) {
-      await launchUrl(Uri.parse(storeUrl),
-          mode: LaunchMode.externalApplication);
-    }
+    await launchUrl(Uri.parse(storeUrl), mode: LaunchMode.externalApplication);
   } catch (e) {
     AppLogger.warning('Failed to open store: $e');
   }

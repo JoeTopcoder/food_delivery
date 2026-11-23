@@ -9,6 +9,7 @@ INSERT INTO public.app_config (key, value, value_type) VALUES
   ('latest_version_android',  '1.1.3',  'string'),
   ('min_version_ios',         '1.0.0',  'string'),
   ('latest_version_ios',      '1.1.3',  'string'),
-  ('android_store_url',       'https://play.google.com/store/apps/details?id=sevendash.app', 'string'),
-  ('ios_store_url',           '', 'string')  -- set once the iOS app is published
+  -- OneLink auto-routes to Play Store or App Store by device, so one URL serves both.
+  ('android_store_url',       'https://onelink.to/xu2htq', 'string'),
+  ('ios_store_url',           'https://onelink.to/xu2htq', 'string')
 ON CONFLICT (key) DO NOTHING;
