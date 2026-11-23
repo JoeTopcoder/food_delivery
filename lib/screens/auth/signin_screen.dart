@@ -168,9 +168,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       return;
     }
 
-    // Google/Apple sign-ups arrive with no phone number — require one before
-    // entering the app (no-op if the profile already has a phone).
-    await promptForPhoneIfMissing(context, ref);
+    // Apple/Google sign-ups arrive with no phone (and Apple often no name) —
+    // capture whatever's missing before entering the app (no-op if complete).
+    await promptForMissingProfileInfo(context, ref);
     if (!mounted) return;
 
     Navigator.of(context).pushNamedAndRemoveUntil(
