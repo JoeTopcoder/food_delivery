@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart' as riverpod_pkg;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../services/admin/admin_service.dart';
 import '../../services/notifications/notification_service.dart';
@@ -54,18 +56,81 @@ final userStatisticsProvider =
       return adminService.getUserStatistics();
     });
 
+/// In-memory last-known super-admin result, keyed by user id. Survives provider
+/// re-runs (it's autoDispose) so a brief backend hiccup can't flip the UI.
+final Map<String, bool> _superAdminMemCache = {};
+
+/// Read the last known super-admin value for [uid] — memory first, then the
+/// persisted copy (survives app restarts). Null = never determined.
+Future<bool?> _cachedSuperAdmin(String uid) async {
+  if (_superAdminMemCache.containsKey(uid)) return _superAdminMemCache[uid];
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getBool('super_admin_$uid');
+    if (v != null) _superAdminMemCache[uid] = v;
+    return v;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Persist a freshly confirmed super-admin value.
+Future<void> _storeSuperAdmin(String uid, bool value) async {
+  _superAdminMemCache[uid] = value;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('super_admin_$uid', value);
+  } catch (_) {/* cache is best-effort */}
+}
+
 /// Whether the signed-in admin is a SUPER admin (full dashboard) vs a regular
 /// admin (restricted dashboard: orders, riders, restaurants, stores only).
+///
+/// STRICT RULE: a transient backend failure must NEVER change the user's role.
+/// When the database is overloaded or briefly unreachable the RPC can time out
+/// — the old code "failed closed" to `false`, which demoted a super admin to
+/// the restricted admin dashboard (this actually happened during a DB outage).
+/// Now we (1) retry a few times, and (2) on genuine failure fall back to the
+/// LAST KNOWN value (persisted), never to `false`. This flag is only a UI
+/// navigation gate anyway — real permissions are enforced server-side by RLS
+/// and by each privileged RPC's own `is_super_admin` check — so keeping the
+/// last known view on an outage is safe.
 final adminIsSuperAdminProvider =
     riverpod_pkg.FutureProvider.autoDispose<bool>((ref) async {
-  try {
-    final res = await Supabase.instance.client
-        .rpc('current_user_is_super_admin');
-    return res == true;
-  } catch (_) {
-    // On any error, fail closed to the restricted dashboard.
+  final uid = Supabase.instance.client.auth.currentUser?.id;
+  if (uid == null) {
+    // Not signed in yet — don't persist anything, don't assume a role.
     return false;
   }
+
+  // Try a few times: a momentary hiccup (DB under load) must not demote anyone.
+  for (var attempt = 0; attempt < 3; attempt++) {
+    try {
+      final res = await Supabase.instance.client
+          .rpc('current_user_is_super_admin')
+          .timeout(const Duration(seconds: 6));
+      final isSuper = res == true;
+      await _storeSuperAdmin(uid, isSuper); // remember the confirmed answer
+      return isSuper;
+    } catch (_) {
+      if (attempt < 2) {
+        await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+      }
+    }
+  }
+
+  // Backend unreachable after retries: KEEP the last known role rather than
+  // demoting. Only if we've truly never confirmed this user do we show the
+  // restricted view (first-ever load during an outage).
+  final cached = await _cachedSuperAdmin(uid);
+  if (cached != null) {
+    AppLogger.warning(
+      'current_user_is_super_admin unreachable — keeping last known '
+      'super-admin=$cached (no role change on outage)',
+    );
+    return cached;
+  }
+  return false;
 });
 
 /// Live system-health summary for the super-admin overview strip.
