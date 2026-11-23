@@ -54,7 +54,9 @@ class RestaurantService {
 
     final kept = all.where((r) {
       final rLat = r.latitude, rLng = r.longitude;
-      if (rLat == null || rLng == null) return true;
+      // Zoned customer + a store whose location we can't confirm → exclude it,
+      // rather than leaking an out-of-zone store that simply lacks coordinates.
+      if (rLat == null || rLng == null) return false;
       return custZones
           .any((z) => DeliveryRegionService.regionContains(z, rLat, rLng));
     }).toList();

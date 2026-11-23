@@ -17,6 +17,9 @@ import '../utils/context_extensions.dart';
 import '../utils/friendly_error.dart';
 import '../widgets/orders/order_countdown_timer.dart';
 import '../widgets/common/ai_fab.dart';
+import '../widgets/common/update_prompt.dart';
+import '../services/platform/app_update_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:food_driver/config/app_constants.dart';
 import '../providers/platform/feature_providers.dart';
 
@@ -34,6 +37,30 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
 
   /// Tracks which tabs have been visited so we only build them on first access.
   final Set<int> _loadedTabs = {0}; // Home tab loaded immediately
+
+  /// Prompt the app-update check at most once per app session.
+  static bool _updateChecked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybePromptUpdate());
+  }
+
+  /// Compares the installed version against the server-configured min/latest
+  /// versions and shows the update prompt (blocking for a forced update).
+  Future<void> _maybePromptUpdate() async {
+    if (_updateChecked) return;
+    _updateChecked = true;
+    try {
+      final decision =
+          await AppUpdateService(Supabase.instance.client).check();
+      if (!mounted) return;
+      await showUpdatePromptIfNeeded(context, decision);
+    } catch (_) {
+      // Never let the update check disrupt the app.
+    }
+  }
 
   static const List<Widget> _screens = [
     CustomerHomeScreen(),
