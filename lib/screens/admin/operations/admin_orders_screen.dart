@@ -601,15 +601,18 @@ class _OrderCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '#${shortId.toUpperCase()}',
+                        restaurantName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
                           color: Theme.of(context).colorScheme.onSurface,
                         ),
                       ),
                       Text(
-                        orderedAt != null ? _formatDate(orderedAt) : 'Date N/A',
+                        '#${shortId.toUpperCase()}  ·  '
+                        '${orderedAt != null ? _formatDate(orderedAt) : 'Date N/A'}',
                         style: TextStyle(
                           fontSize: 11,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
