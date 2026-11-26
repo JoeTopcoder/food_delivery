@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthChangeEvent;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../config/supabase_config.dart';
@@ -255,6 +256,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
   void _listenToAuthChanges() {
     _authStateSub = _authService.onAuthStateChanged().listen((event) async {
       final session = event.session;
+
+      // Password-recovery deep link: the email link opens the app and
+      // establishes a temporary recovery session. Send the user to the reset
+      // screen (new-password fields) instead of logging them straight into the
+      // app — otherwise the app opens with nowhere to set a new password.
+      if (event.event == AuthChangeEvent.passwordRecovery) {
+        AppLogger.info('[Auth] Password recovery link opened — opening reset screen');
+        NotificationService.navigatorKey?.currentState
+            ?.pushNamed('/reset-password');
+        return;
+      }
 
       if (session == null) {
         // Guard against spurious null events during token refresh on resume.

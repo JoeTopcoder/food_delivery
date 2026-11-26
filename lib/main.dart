@@ -23,6 +23,7 @@ import 'utils/theme_service.dart';
 import 'screens/auth/signin_screen.dart';
 import 'screens/auth/signup_screen.dart';
 import 'screens/auth/forgot_password_screen.dart';
+import 'screens/auth/reset_password_screen.dart';
 import 'screens/auth/role_selection_screen.dart';
 import 'features/auth/screens/auth_launch_gate_screen.dart';
 import 'features/customer/screens/customer_onboarding_screen.dart';
@@ -721,6 +722,10 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
             case '/forgot-password':
               return MaterialPageRoute(
                 builder: (context) => const ForgotPasswordScreen(),
+              );
+            case '/reset-password':
+              return MaterialPageRoute(
+                builder: (context) => const ResetPasswordScreen(),
               );
             case '/home':
               // No RoleGuard — guests can browse; MainNavigationScreen handles
