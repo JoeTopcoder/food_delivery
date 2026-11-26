@@ -4,6 +4,7 @@ import '../../../providers/auth_user/auth_provider.dart';
 import '../../../providers/admin/ai_staff_provider.dart';
 import '../../../providers/admin/admin_provider.dart';
 import 'package:food_driver/config/app_constants.dart';
+import '../../../widgets/admin/order_attention_alarm.dart';
 
 /// Redesigned admin Overview — matches the HotBite admin mockup: greeting,
 /// 2×2 KPI grid, dark AI Staff hero, "Needs attention", "Manage your business"
@@ -59,6 +60,8 @@ class AdminOverviewScreen extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
+              // Loud alarm for orders unactioned past 5 minutes.
+              const OrderAttentionAlarm(),
               // ── Header ──
               Row(children: [
                 const Icon(Icons.local_fire_department_rounded, color: _orange, size: 28),
@@ -523,6 +526,7 @@ class AdminOverviewScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
+            const OrderAttentionAlarm(),
             Row(children: [
               const Icon(Icons.local_fire_department_rounded,
                   color: _orange, size: 28),

@@ -133,6 +133,35 @@ final adminIsSuperAdminProvider =
   return false;
 });
 
+/// Count of orders still UNACTIONED (status 'pending') past the attention
+/// threshold (5 minutes). Polls every 20s so the threshold crosses even without
+/// a DB change. Drives the loud in-app order-attention alarm for admins.
+final unactionedOrdersCountProvider =
+    riverpod_pkg.StreamProvider.autoDispose<int>((ref) async* {
+  final client = Supabase.instance.client;
+  Future<int> fetch() async {
+    try {
+      final cutoff = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(minutes: 5))
+          .toIso8601String();
+      final rows = await client
+          .from('orders')
+          .select('id')
+          .eq('status', 'pending')
+          .lt('ordered_at', cutoff);
+      return (rows as List).length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  yield await fetch();
+  await for (final _ in Stream<void>.periodic(const Duration(seconds: 20))) {
+    yield await fetch();
+  }
+});
+
 /// Live system-health summary for the super-admin overview strip.
 /// Pulls the `admin_db_health()` RPC (connections + service signals) and the
 /// `admin-lookup` edge function (`host_metrics`: host CPU/RAM/disk) in parallel.
