@@ -1,5 +1,6 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../utils/est_datetime.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
@@ -15,6 +16,22 @@ import '../../../widgets/common/app_cached_image.dart';
 import '../../restaurant/orders/order_picking_screen.dart';
 import 'package:food_driver/config/app_constants.dart';
 import '../finance/admin_wallet_adjust_sheet.dart';
+
+/// Opens the device dialer to call a number locally (e.g. the order's
+/// restaurant). Strips formatting to digits/+ so the tel: URI is valid.
+Future<void> _dialPhone(BuildContext context, String phone) async {
+  final cleaned = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+  if (cleaned.isEmpty) return;
+  try {
+    final ok = await launchUrl(Uri(scheme: 'tel', path: cleaned),
+        mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      AppSnackbar.error(context, 'Could not open the dialer');
+    }
+  } catch (_) {
+    if (context.mounted) AppSnackbar.error(context, 'Could not open the dialer');
+  }
+}
 
 /// Realtime listener that auto-refreshes admin orders on any change.
 final _adminOrderRealtimeProvider = Provider.autoDispose<void>((ref) {
@@ -39,7 +56,7 @@ final _adminAllOrdersProvider =
           // (user_id = customer, student_id = student-verification link), so
           // PostgREST needs the explicit relationship or the query errors.
           .select(
-            '*, restaurants(name, store_type, is_fast_food), '
+            '*, restaurants(name, store_type, is_fast_food, phone), '
             'users!orders_user_id_fkey(name, email, phone), '
             // Assigned rider: orders.driver_id -> drivers -> users(name, phone)
             'driver:drivers!orders_driver_id_fkey(id, vehicle_type, '
@@ -526,6 +543,7 @@ class _OrderCard extends StatelessWidget {
     final user = order['users'] as Map?;
     final restaurantName = (restaurant?['name'] ?? 'Unknown Restaurant')
         .toString();
+    final restaurantPhone = (restaurant?['phone'] ?? '').toString().trim();
     final customerName = (user?['name'] ?? user?['email'] ?? 'Customer')
         .toString();
     final customerPhone = (user?['phone'] ?? '').toString().trim();
@@ -648,7 +666,40 @@ class _OrderCard extends StatelessWidget {
               _DetailRow(icon: Icons.phone_outlined, text: customerPhone),
             ],
             const SizedBox(height: 4),
-            _DetailRow(icon: Icons.store_outlined, text: restaurantName),
+            Row(
+              children: [
+                Expanded(
+                  child: _DetailRow(
+                      icon: Icons.store_outlined, text: restaurantName),
+                ),
+                if (restaurantPhone.isNotEmpty)
+                  InkWell(
+                    onTap: () => _dialPhone(context, restaurantPhone),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16A34A).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.call_rounded,
+                              size: 15, color: Color(0xFF16A34A)),
+                          SizedBox(width: 5),
+                          Text('Call',
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF16A34A))),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             if (deliveryAddress.isNotEmpty) ...[
               const SizedBox(height: 4),
               _DetailRow(
