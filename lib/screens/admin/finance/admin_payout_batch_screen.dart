@@ -756,7 +756,12 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
     final scheme = Theme.of(context).colorScheme;
     final tip = (r['tip'] as num?)?.toDouble() ?? 0;
     final boost = (r['boost_pay'] as num?)?.toDouble() ?? 0;
-    final receipt = (r['receipt_number'] ?? '—').toString();
+    // Show the actual order ID (unique) rather than the FD receipt number,
+    // which can repeat across orders. Uses the app's short 8-char form.
+    final orderId = (r['order_id'] ?? '').toString();
+    final label = orderId.isNotEmpty
+        ? 'Order #${orderId.substring(0, orderId.length >= 8 ? 8 : orderId.length).toUpperCase()}'
+        : (r['receipt_number'] ?? '—').toString();
     final km = (r['distance_km'] as num?)?.toDouble() ?? 0;
     final parts = <String>[
       'Base ${_money(r['base_pay'])}',
@@ -773,7 +778,7 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(receipt,
+                Text(label,
                     style: const TextStyle(
                         fontWeight: FontWeight.w700, fontSize: 13)),
                 const SizedBox(height: 2),
