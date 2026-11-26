@@ -37,6 +37,7 @@ import 'screens/driver/deliveries/active_deliveries_screen.dart';
 import 'screens/driver/deliveries/delivery_history_screen.dart';
 import 'screens/driver/home/driver_profile_screen.dart';
 import 'screens/admin/people/admin_users_screen.dart';
+import 'screens/admin/people/admin_top_customers_screen.dart';
 import 'screens/admin/catalog/admin_restaurants_screen.dart';
 import 'screens/admin/people/admin_drivers_screen.dart';
 import 'screens/customer/home/home_screen.dart';
@@ -824,6 +825,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 builder: (context) => const RoleGuard(
                   allowedRoles: ['admin'],
                   child: AdminUsersScreen(),
+                ),
+              );
+            case '/admin-top-customers':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminTopCustomersScreen(),
                 ),
               );
             case '/my-company':

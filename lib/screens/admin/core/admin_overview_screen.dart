@@ -207,6 +207,7 @@ class AdminOverviewScreen extends ConsumerWidget {
     ]),
     _ToolCat('People & Places', [
       _Tool('Users', Icons.people_rounded, '/admin-users'),
+      _Tool('Top Customers', Icons.emoji_events_rounded, '/admin-top-customers'),
       _Tool('Restaurants', Icons.restaurant_rounded, '/admin-restaurants'),
       _Tool('Drivers', Icons.two_wheeler_rounded, '/admin-drivers'),
       _Tool('Add Driver', Icons.person_add_rounded, '/admin-drivers'),
