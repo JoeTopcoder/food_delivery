@@ -2106,6 +2106,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
     double companyServiceFee = 0,
   }) async {
     if (_placingOrder) return;
+    // Lock IMMEDIATELY (before any await) so a fast second tap can't slip past
+    // this guard while the phone prompt / wallet check below are awaiting — that
+    // race was the main way a double-tap created two orders.
+    setState(() => _placingOrder = true);
 
     // Require a contact number before the order goes through, so the driver and
     // admin can reach the customer. Shows the required phone dialog only if the
@@ -2142,11 +2146,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
           'Insufficient wallet balance (${AppConstants.currencySymbol}${walletBalance.toStringAsFixed(2)}). '
           'Top up ${AppConstants.currencySymbol}${(grandTotal - walletBalance).toStringAsFixed(2)} more or choose another payment method.',
         );
+        setState(() => _placingOrder = false); // release the lock set above
         return;
       }
     }
-
-    setState(() => _placingOrder = true);
 
     try {
       // Proactively refresh the session so edge functions always get a fresh HS256 token.
