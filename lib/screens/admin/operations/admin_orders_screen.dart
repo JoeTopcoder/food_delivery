@@ -1754,6 +1754,7 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
     final status = (order['status'] ?? 'unknown').toString();
     final user = order['users'] as Map?;
     final restaurant = order['restaurants'] as Map?;
+    final restaurantPhone = (restaurant?['phone'] ?? '').toString().trim();
     final address = (order['delivery_address'] ?? '').toString();
 
     return DraggableScrollableSheet(
@@ -1825,9 +1826,44 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
           ),
           const SizedBox(height: 18),
 
-          _detailRow(context, Icons.storefront_rounded,
-              _isGrocery ? 'Store' : 'Restaurant',
-              (restaurant?['name'] ?? 'Unknown').toString()),
+          Row(
+            children: [
+              Expanded(
+                child: _detailRow(context, Icons.storefront_rounded,
+                    _isGrocery ? 'Store' : 'Restaurant',
+                    (restaurant?['name'] ?? 'Unknown').toString()),
+              ),
+              if (restaurantPhone.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: InkWell(
+                    onTap: () => _dialPhone(context, restaurantPhone),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16A34A).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.call_rounded,
+                              size: 16, color: Color(0xFF16A34A)),
+                          SizedBox(width: 5),
+                          Text('Call',
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF16A34A))),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           _detailRow(context, Icons.person_rounded, 'Customer',
               (user?['name'] ?? user?['email'] ?? 'Customer').toString()),
           // Customer phone — always shown to admins/super-admins; tap to copy.
