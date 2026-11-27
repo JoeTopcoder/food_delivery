@@ -29,6 +29,26 @@ final allUsersProvider =
       return adminService.getAllUsers(offset: offset, limit: limit);
     });
 
+/// Each user's address for the admin list: their default saved address (falling
+/// back to the newest). One query, reduced to one address per user_id.
+final userDefaultAddressesProvider =
+    riverpod_pkg.FutureProvider.autoDispose<Map<String, String>>((ref) async {
+  final rows = await SupabaseConfig.client
+      .from('user_addresses')
+      .select('user_id, address, is_default, created_at')
+      .order('is_default', ascending: false)
+      .order('created_at', ascending: false);
+  final map = <String, String>{};
+  for (final r in (rows as List)) {
+    final uid = r['user_id'] as String?;
+    final addr = (r['address'] as String?)?.trim();
+    if (uid == null || addr == null || addr.isEmpty) continue;
+    // First row per user wins (default first, then newest).
+    map.putIfAbsent(uid, () => addr);
+  }
+  return map;
+});
+
 /// Users search provider
 final userSearchProvider =
     riverpod_pkg.FutureProvider.autoDispose.family<List<user_models.User>, String>((

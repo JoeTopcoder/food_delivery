@@ -251,6 +251,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                     );
                   }
 
+                  final addressMap =
+                      ref.watch(userDefaultAddressesProvider).valueOrNull ??
+                          const <String, String>{};
                   return ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     itemCount: users.length,
@@ -258,6 +261,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                       final user = users[index];
                       return _UserCard(
                         user: user,
+                        address: user.address?.trim().isNotEmpty == true
+                            ? user.address
+                            : addressMap[user.id],
                         onDetails: () => _showUserDetails(user),
                         onBanToggle: () => _toggleBan(user),
                         onWalletAdjust: () => AdminWalletAdjustSheet.show(
@@ -291,12 +297,14 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
 class _UserCard extends StatelessWidget {
   final user_models.User user;
+  final String? address;
   final VoidCallback onDetails;
   final VoidCallback onBanToggle;
   final VoidCallback onWalletAdjust;
 
   const _UserCard({
     required this.user,
+    this.address,
     required this.onDetails,
     required this.onBanToggle,
     required this.onWalletAdjust,
@@ -416,6 +424,32 @@ class _UserCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if ((address ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(Icons.location_on_outlined,
+                                size: 12, color: Color(0xFF9CA3AF)),
+                          ),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              address!.trim(),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color:
+                                    Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     Row(
                       children: [
