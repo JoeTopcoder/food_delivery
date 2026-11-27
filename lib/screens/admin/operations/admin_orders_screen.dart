@@ -1963,11 +1963,14 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 5),
                       child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${it['quantity'] ?? 1}×',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w700, fontSize: 13)),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Text('${it['quantity'] ?? 1}×',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 13)),
+                          ),
                           const SizedBox(width: 8),
                           _ItemThumb(url: it['image_url'] as String?),
                           const SizedBox(width: 10),
@@ -1975,9 +1978,28 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                    (it['item_name'] ?? 'Item').toString(),
-                                    style: const TextStyle(fontSize: 13)),
+                                // Item name + line total on the same row.
+                                Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                          (it['item_name'] ?? 'Item')
+                                              .toString(),
+                                          style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600)),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                        _money(
+                                            it['subtotal'] ?? it['price']),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13)),
+                                  ],
+                                ),
                                 // Selected options/sides, each on its own
                                 // bulleted line with its add-on price.
                                 if ((it['sides'] as List?)?.isNotEmpty ?? false)
@@ -1986,7 +2008,7 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
                                     final sp =
                                         (sm['price'] as num?)?.toDouble() ?? 0;
                                     return Padding(
-                                      padding: const EdgeInsets.only(top: 2),
+                                      padding: const EdgeInsets.only(top: 3),
                                       child: Row(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
@@ -2023,19 +2045,19 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
                                         .toString()
                                         .trim()
                                         .isNotEmpty))
-                                  Text(
-                                    'Note: ${it['special_instructions']}',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        fontStyle: FontStyle.italic,
-                                        color: scheme.onSurfaceVariant),
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 3),
+                                    child: Text(
+                                      'Note: ${it['special_instructions']}',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontStyle: FontStyle.italic,
+                                          color: scheme.onSurfaceVariant),
+                                    ),
                                   ),
                               ],
                             ),
                           ),
-                          Text(_money(it['subtotal'] ?? it['price']),
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w600, fontSize: 13)),
                         ],
                       ),
                     ),
