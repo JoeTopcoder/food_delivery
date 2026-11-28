@@ -55,3 +55,16 @@ final prescriptionDetailProvider =
     FutureProvider.autoDispose.family<Map<String, dynamic>, String>((ref, id) {
   return ref.watch(pharmacyServiceProvider).prescriptionDetail(id);
 });
+
+/// Deliveries awaiting a driver (pharmacy side).
+final unassignedDeliveriesProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, pharmacyId) {
+  return ref.watch(pharmacyServiceProvider).unassignedDeliveries(pharmacyId);
+});
+
+// ── Driver side ───────────────────────────────────────────────────────────────
+/// The signed-in driver's assigned pharmacy deliveries.
+final driverDeliveriesProvider =
+    FutureProvider.autoDispose<List<PharmacyDelivery>>((ref) {
+  return ref.watch(pharmacyServiceProvider).driverDeliveries();
+});

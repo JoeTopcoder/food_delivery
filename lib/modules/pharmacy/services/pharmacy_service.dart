@@ -350,6 +350,51 @@ class PharmacyService {
     await _client.rpc('authorize_pharmacy_release', params: {'p_order_id': orderId});
   }
 
+  // ── Driver side ──────────────────────────────────────────────────────────────
+  /// The driver's own assigned deliveries (pin-less, no clinical data).
+  Future<List<PharmacyDelivery>> driverDeliveries() async {
+    final rows = await _client.rpc('pharmacy_driver_deliveries');
+    return (rows as List)
+        .map((e) => PharmacyDelivery.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// Driver enters the pickup PIN (pharmacy → driver handover).
+  Future<void> verifyPickup(String deliveryId, String pin) async {
+    await _client.rpc('verify_pharmacy_pickup',
+        params: {'p_delivery_id': deliveryId, 'p_pin': pin});
+  }
+
+  /// Driver enters the delivery PIN (driver → recipient handover).
+  Future<void> verifyDelivery(String deliveryId, String pin) async {
+    await _client.rpc('verify_pharmacy_delivery',
+        params: {'p_delivery_id': deliveryId, 'p_pin': pin});
+  }
+
+  // ── Assignment (pharmacy side) ───────────────────────────────────────────────
+  /// Deliveries created by release that still need a driver.
+  Future<List<Map<String, dynamic>>> unassignedDeliveries(String pharmacyId) async {
+    final rows = await _client
+        .from('pharmacy_deliveries')
+        .select('id, order_id, pickup_pin, dropoff_address, package_count, '
+            'pharmacy_orders(reference_no)')
+        .eq('pharmacy_id', pharmacyId)
+        .eq('status', 'unassigned')
+        .order('created_at');
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  /// Food-approved drivers available to assign (name + user id).
+  Future<List<Map<String, dynamic>>> availableDrivers() async {
+    final rows = await _client.rpc('pharmacy_available_drivers');
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<void> assignDriver(String deliveryId, String driverUserId) async {
+    await _client.rpc('assign_pharmacy_driver',
+        params: {'p_delivery_id': deliveryId, 'p_driver_id': driverUserId});
+  }
+
   /// Best-effort cleanup if the user abandons a draft mid-wizard.
   Future<void> discardDraft(String prescriptionId) async {
     try {

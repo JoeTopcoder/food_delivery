@@ -92,6 +92,9 @@ class _PharmacyHome extends ConsumerWidget {
                   ),
           ),
           const SizedBox(height: 20),
+          const _SectionHeader('Awaiting driver'),
+          _AwaitingDriverSection(pharmacyId: pharmacy.id),
+          const SizedBox(height: 20),
           const _SectionHeader('Paid orders to release'),
           orders.when(
             loading: () => const _Loading(),
@@ -173,6 +176,142 @@ class _ReleaseTileState extends ConsumerState<_ReleaseTile> {
                     child: CircularProgressIndicator(
                         strokeWidth: 2, color: Colors.white))
                 : const Text('Release'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AwaitingDriverSection extends ConsumerWidget {
+  const _AwaitingDriverSection({required this.pharmacyId});
+  final String pharmacyId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(unassignedDeliveriesProvider(pharmacyId));
+    return async.when(
+      loading: () => const _Loading(),
+      error: (e, _) => _ErrText('$e'),
+      data: (list) {
+        if (list.isEmpty) {
+          return const _EmptyLine('No deliveries awaiting a driver.');
+        }
+        return Column(
+          children: [
+            for (final d in list)
+              _AwaitingDriverTile(delivery: d, pharmacyId: pharmacyId),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _AwaitingDriverTile extends ConsumerStatefulWidget {
+  const _AwaitingDriverTile(
+      {required this.delivery, required this.pharmacyId});
+  final Map<String, dynamic> delivery;
+  final String pharmacyId;
+  @override
+  ConsumerState<_AwaitingDriverTile> createState() =>
+      _AwaitingDriverTileState();
+}
+
+class _AwaitingDriverTileState extends ConsumerState<_AwaitingDriverTile> {
+  bool _busy = false;
+
+  Future<void> _assign() async {
+    final svc = ref.read(pharmacyServiceProvider);
+    List<Map<String, dynamic>> drivers;
+    try {
+      drivers = await svc.availableDrivers();
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
+      return;
+    }
+    if (!mounted) return;
+    if (drivers.isEmpty) {
+      AppSnackbar.info(context, 'No approved drivers available.');
+      return;
+    }
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Assign a driver',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            ),
+            for (final dr in drivers)
+              ListTile(
+                leading: Icon(Icons.delivery_dining_rounded,
+                    color: dr['is_online'] == true ? _green : Colors.grey),
+                title: Text((dr['full_name'] ?? 'Driver').toString()),
+                subtitle:
+                    Text(dr['is_online'] == true ? 'Online' : 'Offline'),
+                onTap: () => Navigator.pop(ctx, dr['user_id'].toString()),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    setState(() => _busy = true);
+    try {
+      await svc.assignDriver(widget.delivery['id'].toString(), picked);
+      if (mounted) AppSnackbar.success(context, 'Driver assigned');
+      ref.invalidate(unassignedDeliveriesProvider(widget.pharmacyId));
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final ref0 = (widget.delivery['pharmacy_orders'] is Map)
+        ? widget.delivery['pharmacy_orders']['reference_no']?.toString()
+        : null;
+    final pin = widget.delivery['pickup_pin']?.toString();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(ref0 ?? 'Order',
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                if (pin != null)
+                  Text('Pickup PIN for the driver: $pin',
+                      style: TextStyle(
+                          fontSize: 12, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          ElevatedButton(
+            onPressed: _busy ? null : _assign,
+            style: ElevatedButton.styleFrom(
+                backgroundColor: _green, foregroundColor: Colors.white),
+            child: _busy
+                ? const SizedBox(
+                    height: 16,
+                    width: 16,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
+                : const Text('Assign'),
           ),
         ],
       ),

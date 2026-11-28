@@ -226,6 +226,77 @@ class Quote {
       );
 }
 
+/// A delivery as the DRIVER sees it — minimal, PIN-less, no clinical data.
+class PharmacyDelivery {
+  final String id;
+  final String orderReference;
+  final String status;
+  final String? pickupAddress;
+  final double? pickupLat;
+  final double? pickupLng;
+  final String? dropoffAddress;
+  final double? dropoffLat;
+  final double? dropoffLng;
+  final String? authorizedRecipient;
+  final int packageCount;
+  final List<String> handlingFlags;
+  final bool leaveUnattendedAllowed;
+  final int payoutCents;
+
+  const PharmacyDelivery({
+    required this.id,
+    required this.orderReference,
+    required this.status,
+    this.pickupAddress,
+    this.pickupLat,
+    this.pickupLng,
+    this.dropoffAddress,
+    this.dropoffLat,
+    this.dropoffLng,
+    this.authorizedRecipient,
+    this.packageCount = 1,
+    this.handlingFlags = const [],
+    this.leaveUnattendedAllowed = false,
+    this.payoutCents = 0,
+  });
+
+  factory PharmacyDelivery.fromJson(Map<String, dynamic> j) => PharmacyDelivery(
+        id: j['id'].toString(),
+        orderReference: (j['order_reference'] ?? '').toString(),
+        status: (j['status'] ?? '').toString(),
+        pickupAddress: j['pickup_address']?.toString(),
+        pickupLat: (j['pickup_lat'] as num?)?.toDouble(),
+        pickupLng: (j['pickup_lng'] as num?)?.toDouble(),
+        dropoffAddress: j['dropoff_address']?.toString(),
+        dropoffLat: (j['dropoff_lat'] as num?)?.toDouble(),
+        dropoffLng: (j['dropoff_lng'] as num?)?.toDouble(),
+        authorizedRecipient: j['authorized_recipient']?.toString(),
+        packageCount: (j['package_count'] as num?)?.toInt() ?? 1,
+        handlingFlags: (j['handling_flags'] as List?)?.cast<String>() ?? const [],
+        leaveUnattendedAllowed: j['leave_unattended_allowed'] == true,
+        payoutCents: (j['payout_cents'] as num?)?.toInt() ?? 0,
+      );
+
+  /// Next action for the driver given current status.
+  bool get awaitingPickup => status == 'assigned' || status == 'arrived_pickup';
+  bool get awaitingHandover => status == 'picked_up' || status == 'in_transit';
+
+  String get statusLabel {
+    switch (status) {
+      case 'assigned':
+        return 'Go to pharmacy';
+      case 'arrived_pickup':
+        return 'At pharmacy';
+      case 'picked_up':
+        return 'Picked up';
+      case 'in_transit':
+        return 'On the way';
+      default:
+        return status;
+    }
+  }
+}
+
 class PharmacyOrder {
   final String id;
   final String referenceNo;
