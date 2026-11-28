@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1017,6 +1018,45 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
     } catch (e) {
       AppLogger.error('Cart save error: $e');
     }
+    _scheduleServerSync();
+  }
+
+  // Mirror the cart to the server (customer_carts) so admins can see what a
+  // customer has in their cart even if they never check out. Debounced so rapid
+  // add/remove taps make one write.
+  Timer? _syncTimer;
+  void _scheduleServerSync() {
+    _syncTimer?.cancel();
+    _syncTimer = Timer(const Duration(milliseconds: 900), _syncCartToServer);
+  }
+
+  Future<void> _syncCartToServer() async {
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null) return;
+      if (state.isEmpty) {
+        await Supabase.instance.client
+            .from('customer_carts')
+            .delete()
+            .eq('user_id', user.id);
+        return;
+      }
+      await Supabase.instance.client.from('customer_carts').upsert({
+        'user_id': user.id,
+        'items': state.map((c) => c.toJson()).toList(),
+        'item_count': state.fold<int>(0, (s, c) => s + c.quantity),
+        'restaurant_id': currentRestaurantId,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'user_id');
+    } catch (e) {
+      AppLogger.error('Cart server sync error: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
   }
 
   /// Returns the restaurantId currently in the cart, or null if empty.

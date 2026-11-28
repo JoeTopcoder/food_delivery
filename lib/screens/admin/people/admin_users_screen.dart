@@ -786,6 +786,10 @@ class _UserDetailsSheet extends ConsumerWidget {
           _CustomerActivity(userId: user.id),
 
           const SizedBox(height: 12),
+          // What the customer currently has in their cart (even if not ordered).
+          _CustomerCart(userId: user.id),
+
+          const SizedBox(height: 12),
           // Cards on file + card top-up/charge history (successful + failed)
           _UserCardsAndTopups(userId: user.id),
 
@@ -998,6 +1002,83 @@ class _UserDetailsSheet extends ConsumerWidget {
 }
 
 // ─── Customer activity (wallet balance + order summary) ──────────────────────
+
+/// The customer's current cart (server-synced), shown in the admin detail sheet.
+class _CustomerCart extends ConsumerWidget {
+  final String userId;
+  const _CustomerCart({required this.userId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cartAsync = ref.watch(customerCartProvider(userId));
+    return cartAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (cart) {
+        final items = (cart?['items'] as List?) ?? const [];
+        final count = (cart?['item_count'] as num?)?.toInt() ?? 0;
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(12),
+            border:
+                Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.shopping_cart_outlined,
+                      size: 16, color: Color(0xFFFF5A1F)),
+                  const SizedBox(width: 6),
+                  const Text('Current Cart',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  const Spacer(),
+                  if (count > 0)
+                    Text('$count item${count == 1 ? "" : "s"}',
+                        style:
+                            TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (items.isEmpty)
+                Text('Cart is empty',
+                    style:
+                        TextStyle(fontSize: 12.5, color: Colors.grey.shade600))
+              else
+                ...items.map((raw) {
+                  final m = raw as Map;
+                  final mi = m['menuItem'] as Map?;
+                  final name = (mi?['name'] ?? 'Item').toString();
+                  final qty = (m['quantity'] as num?)?.toInt() ?? 1;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        Text('$qty×  ',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        Expanded(
+                          child: Text(name,
+                              style: const TextStyle(fontSize: 12.5),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
 class _CustomerActivity extends ConsumerWidget {
   final String userId;

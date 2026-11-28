@@ -49,6 +49,18 @@ final userDefaultAddressesProvider =
   return map;
 });
 
+/// A customer's current (server-synced) cart, for the admin user view. Null when
+/// the customer has nothing in their cart.
+final customerCartProvider = riverpod_pkg.FutureProvider.autoDispose
+    .family<Map<String, dynamic>?, String>((ref, userId) async {
+  final res = await SupabaseConfig.client
+      .from('customer_carts')
+      .select('items, item_count, restaurant_id, updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+  return res == null ? null : Map<String, dynamic>.from(res);
+});
+
 /// Users search provider
 final userSearchProvider =
     riverpod_pkg.FutureProvider.autoDispose.family<List<user_models.User>, String>((
