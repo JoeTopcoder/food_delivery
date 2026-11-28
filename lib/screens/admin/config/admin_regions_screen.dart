@@ -411,8 +411,11 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
   }
 
   Future<void> _openMapPicker(BuildContext ctx) async {
+    final existing = ref.read(allRegionsProvider).valueOrNull ?? const [];
     final result = await Navigator.of(ctx).push<Map<String, dynamic>>(
-      MaterialPageRoute(builder: (_) => const _RegionPolygonPicker()),
+      MaterialPageRoute(
+        builder: (_) => _RegionPolygonPicker(existing: existing),
+      ),
     );
     if (result != null && ctx.mounted) {
       try {
@@ -506,7 +509,8 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
 // _____________________________________________________________________________
 
 class _RegionPolygonPicker extends StatefulWidget {
-  const _RegionPolygonPicker();
+  final List<DeliveryRegion> existing;
+  const _RegionPolygonPicker({this.existing = const []});
 
   @override
   State<_RegionPolygonPicker> createState() => _RegionPolygonPickerState();
@@ -601,12 +605,49 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
-              initialCenter: const LatLng(_defaultLat, _defaultLng),
-              initialZoom: 11,
+              initialCenter: widget.existing.isNotEmpty
+                  ? LatLng(widget.existing.first.latitude,
+                      widget.existing.first.longitude)
+                  : const LatLng(_defaultLat, _defaultLng),
+              initialZoom: widget.existing.isNotEmpty ? 12.5 : 11,
               onTap: (_, point) => _addPoint(point),
             ),
             children: [
               appMapTileLayer(),
+              // Existing regions as a faint backdrop so a small no-delivery area
+              // can be drawn precisely inside them. Green = coverage, red = no-delivery.
+              PolygonLayer(
+                polygons: widget.existing
+                    .where((r) => r.hasPolygon)
+                    .map((r) {
+                  final c = r.isExclusion
+                      ? const Color(0xFFEF4444)
+                      : const Color(0xFF10B981);
+                  return Polygon(
+                    points: r.polygon!,
+                    color: c.withValues(alpha: 0.08),
+                    borderColor: c.withValues(alpha: 0.5),
+                    borderStrokeWidth: 1.5,
+                  );
+                }).toList(),
+              ),
+              CircleLayer(
+                circles: widget.existing
+                    .where((r) => !r.hasPolygon)
+                    .map((r) {
+                  final c = r.isExclusion
+                      ? const Color(0xFFEF4444)
+                      : const Color(0xFF10B981);
+                  return CircleMarker(
+                    point: LatLng(r.latitude, r.longitude),
+                    radius: r.radiusKm * 1000,
+                    useRadiusInMeter: true,
+                    color: c.withValues(alpha: 0.08),
+                    borderColor: c.withValues(alpha: 0.5),
+                    borderStrokeWidth: 1.5,
+                  );
+                }).toList(),
+              ),
               if (hasPolygon)
                 PolygonLayer(
                   polygons: [
