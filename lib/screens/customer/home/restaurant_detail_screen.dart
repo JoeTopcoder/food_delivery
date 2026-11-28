@@ -1074,11 +1074,14 @@ class _RestaurantDetailScreenState
                     // within each group so the original order is otherwise kept.
                     int sectionRank(String c) {
                       final l = c.toLowerCase();
-                      if (l.contains('lunch')) return -1; // lunch menu always first
+                      // Main menu (Mains / Main Course / Main Dishes / Main
+                      // Entrees …) always shows first.
+                      if (l.contains('main')) return -2;
+                      if (l.contains('lunch')) return -1;
                       if (l.contains('beverage') || l.contains('drink')) return 3;
                       if (l.contains('side')) return 2;
                       if (l.contains('soup')) return 1;
-                      return 0; // main menu
+                      return 0; // other food dishes
                     }
 
                     final categories = grouped.keys.toList();
