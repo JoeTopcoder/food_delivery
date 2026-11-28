@@ -197,6 +197,38 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
                 ],
               ),
               const SizedBox(height: 8),
+              // ── No-delivery (blackout) toggle ─────────────────────────
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                decoration: BoxDecoration(
+                  color: region.isExclusion
+                      ? const Color(0xFFFEE2E2)
+                      : Colors.grey.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: region.isExclusion
+                        ? const Color(0xFFEF4444)
+                        : Colors.grey.shade200,
+                  ),
+                ),
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: region.isExclusion,
+                  activeThumbColor: const Color(0xFFEF4444),
+                  title: Text(
+                    region.isExclusion ? 'No-delivery area' : 'Delivery allowed',
+                    style: const TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text(
+                    'Block delivery to any address inside this area',
+                    style: TextStyle(fontSize: 11.5),
+                  ),
+                  onChanged: (_) => _toggleNoDelivery(region),
+                ),
+              ),
+              const SizedBox(height: 8),
               // ── Tax settings ──────────────────────────────────────────
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -299,6 +331,25 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
     final service = ref.read(deliveryRegionServiceProvider);
     await service.update(region.id, {'is_active': !region.isActive});
     ref.invalidate(allRegionsProvider);
+  }
+
+  Future<void> _toggleNoDelivery(DeliveryRegion region) async {
+    final next = !region.isExclusion;
+    try {
+      final service = ref.read(deliveryRegionServiceProvider);
+      await service.update(region.id, {'is_exclusion': next});
+      ref.invalidate(allRegionsProvider);
+      if (mounted) {
+        AppSnackbar.success(
+          context,
+          next
+              ? '"${region.name}" is now a no-delivery area'
+              : '"${region.name}" now allows delivery',
+        );
+      }
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
+    }
   }
 
   Future<void> _deleteRegion(DeliveryRegion region) async {
