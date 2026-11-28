@@ -242,6 +242,114 @@ class PharmacyService {
         params: {'p_order_id': orderId, 'p_idempotency_key': key});
   }
 
+  // ── Pharmacy side (staff) ────────────────────────────────────────────────────
+  /// Pharmacies the signed-in user owns or actively staffs.
+  Future<List<Pharmacy>> myPharmacies() async {
+    final rows = await _client.rpc('my_pharmacies');
+    return (rows as List)
+        .map((e) => Pharmacy.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// Prescription review queue for a pharmacy (open, non-terminal states).
+  Future<List<Prescription>> reviewQueue(String pharmacyId) async {
+    final rows = await _client
+        .from('pharmacy_prescriptions')
+        .select('id, reference_no, status, submitted_at')
+        .eq('pharmacy_id', pharmacyId)
+        .inFilter('status', [
+          'submitted',
+          'under_review',
+          'info_required',
+          'verification_pending',
+          'verified',
+          'quotation_issued',
+        ])
+        .order('submitted_at', ascending: true);
+    return (rows as List)
+        .map((e) => Prescription.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// Full detail for review (patient + documents), via SECURITY DEFINER RPC.
+  Future<Map<String, dynamic>> prescriptionDetail(String prescriptionId) async {
+    final row = await _client.rpc('pharmacy_prescription_detail',
+        params: {'p_prescription_id': prescriptionId});
+    return Map<String, dynamic>.from(row as Map);
+  }
+
+  /// Short-lived signed URL for one document (server-authorized edge function).
+  Future<String> documentUrl(String documentId) async {
+    final res = await _client.functions.invoke('get-prescription-document',
+        body: {'document_id': documentId});
+    final data = res.data;
+    if (data is Map && data['url'] != null) return data['url'].toString();
+    throw Exception('Could not load document');
+  }
+
+  /// Pharmacist decision: verified | rejected | info_required | clarification.
+  Future<void> reviewPrescription({
+    required String prescriptionId,
+    required String decision,
+    String? internalNote,
+    bool prescriberVerified = false,
+  }) async {
+    await _client.rpc('review_pharmacy_prescription', params: {
+      'p_prescription_id': prescriptionId,
+      'p_decision': decision,
+      'p_internal_note': internalNote,
+      'p_prescriber_verified': prescriberVerified,
+    });
+  }
+
+  /// Issue a quotation. items: list of maps with medication_name, qty,
+  /// unit_price_cents (+ optional generic_name/brand/strength/dosage_form/
+  /// classification/available). Totals computed server-side.
+  Future<Quote> issueQuote({
+    required String prescriptionId,
+    required List<Map<String, dynamic>> items,
+    int insuranceCents = 0,
+    int nhfCents = 0,
+    int? deliveryCents,
+    int? serviceFeeCents,
+    int taxCents = 0,
+    int? prepMins,
+  }) async {
+    final row = await _client.rpc('issue_pharmacy_quote', params: {
+      'p_prescription_id': prescriptionId,
+      'p_items': items,
+      'p_insurance_cents': insuranceCents,
+      'p_nhf_cents': nhfCents,
+      'p_delivery_cents': deliveryCents,
+      'p_service_fee_cents': serviceFeeCents,
+      'p_tax_cents': taxCents,
+      'p_prep_mins': prepMins,
+    });
+    final map = row is List
+        ? Map<String, dynamic>.from(row.first)
+        : Map<String, dynamic>.from(row as Map);
+    return Quote.fromJson(map);
+  }
+
+  /// Paid orders a pharmacy still needs to prepare / release.
+  Future<List<PharmacyOrder>> ordersToPrepare(String pharmacyId) async {
+    final rows = await _client
+        .from('pharmacy_orders')
+        .select('id, reference_no, status, payment_status, total_cents, placed_at')
+        .eq('pharmacy_id', pharmacyId)
+        .eq('payment_status', 'paid')
+        .inFilter('status', ['awaiting_preparation', 'preparing', 'release_pending'])
+        .order('placed_at', ascending: true);
+    return (rows as List)
+        .map((e) => PharmacyOrder.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// Verified pharmacist authorizes medication release → creates the delivery.
+  Future<void> authorizeRelease(String orderId) async {
+    await _client.rpc('authorize_pharmacy_release', params: {'p_order_id': orderId});
+  }
+
   /// Best-effort cleanup if the user abandons a draft mid-wizard.
   Future<void> discardDraft(String prescriptionId) async {
     try {

@@ -31,3 +31,27 @@ final latestQuoteProvider =
     FutureProvider.autoDispose.family<Quote?, String>((ref, prescriptionId) {
   return ref.watch(pharmacyServiceProvider).latestIssuedQuote(prescriptionId);
 });
+
+// ── Pharmacy side ─────────────────────────────────────────────────────────────
+/// Pharmacies the signed-in user owns or staffs.
+final myPharmaciesProvider = FutureProvider.autoDispose<List<Pharmacy>>((ref) {
+  return ref.watch(pharmacyServiceProvider).myPharmacies();
+});
+
+/// Review queue for a pharmacy.
+final reviewQueueProvider =
+    FutureProvider.autoDispose.family<List<Prescription>, String>((ref, pharmacyId) {
+  return ref.watch(pharmacyServiceProvider).reviewQueue(pharmacyId);
+});
+
+/// Paid orders a pharmacy still needs to prepare / release.
+final ordersToPrepareProvider =
+    FutureProvider.autoDispose.family<List<PharmacyOrder>, String>((ref, pharmacyId) {
+  return ref.watch(pharmacyServiceProvider).ordersToPrepare(pharmacyId);
+});
+
+/// Full review detail for one prescription (patient + documents).
+final prescriptionDetailProvider =
+    FutureProvider.autoDispose.family<Map<String, dynamic>, String>((ref, id) {
+  return ref.watch(pharmacyServiceProvider).prescriptionDetail(id);
+});
