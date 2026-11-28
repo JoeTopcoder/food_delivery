@@ -166,6 +166,82 @@ class PharmacyService {
     return Prescription.fromJson(map);
   }
 
+  // ── Tracking: prescriptions + orders ─────────────────────────────────────────
+  /// The customer's submitted prescriptions (drafts excluded), newest first.
+  Future<List<Prescription>> myPrescriptions() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await _client
+        .from('pharmacy_prescriptions')
+        .select('id, reference_no, status, submitted_at, pharmacies(business_name)')
+        .eq('customer_id', uid)
+        .neq('status', 'draft')
+        .order('created_at', ascending: false);
+    return (rows as List)
+        .map((e) => Prescription.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// The latest issued (open) quote for a prescription, with its line items.
+  Future<Quote?> latestIssuedQuote(String prescriptionId) async {
+    final rows = await _client
+        .from('pharmacy_quotes')
+        .select('*')
+        .eq('prescription_id', prescriptionId)
+        .eq('status', 'issued')
+        .order('version', ascending: false)
+        .limit(1);
+    final list = rows as List;
+    if (list.isEmpty) return null;
+    final q = Map<String, dynamic>.from(list.first);
+    final itemRows = await _client
+        .from('pharmacy_quote_items')
+        .select('*')
+        .eq('quote_id', q['id']);
+    final items = (itemRows as List)
+        .map((e) => QuoteItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    return Quote.fromJson(q, items: items);
+  }
+
+  /// Accept a quote → creates the order (payment pending).
+  Future<PharmacyOrder> acceptQuote(String quoteId) async {
+    final row = await _client.rpc('accept_pharmacy_quote', params: {'p_quote_id': quoteId});
+    final map = row is List
+        ? Map<String, dynamic>.from(row.first)
+        : Map<String, dynamic>.from(row as Map);
+    return PharmacyOrder.fromJson(map);
+  }
+
+  /// Decline an open quote.
+  Future<void> declineQuote(String quoteId) async {
+    await _client
+        .from('pharmacy_quotes')
+        .update({'status': 'declined'})
+        .eq('id', quoteId)
+        .eq('status', 'issued');
+  }
+
+  Future<List<PharmacyOrder>> myOrders() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await _client
+        .from('pharmacy_orders')
+        .select('id, reference_no, status, payment_status, total_cents, placed_at')
+        .eq('customer_id', uid)
+        .order('placed_at', ascending: false);
+    return (rows as List)
+        .map((e) => PharmacyOrder.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// Sandbox payment for an order (idempotent). A real provider lands in Phase 5.
+  Future<void> paySandbox(String orderId) async {
+    final key = 'sandbox-$orderId';
+    await _client.rpc('record_pharmacy_sandbox_payment',
+        params: {'p_order_id': orderId, 'p_idempotency_key': key});
+  }
+
   /// Best-effort cleanup if the user abandons a draft mid-wizard.
   Future<void> discardDraft(String prescriptionId) async {
     try {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../utils/app_feedback_widgets.dart';
 import 'pharmacy_upload_screen.dart';
+import 'pharmacy_orders_screen.dart';
 
 /// HotBite Health & Pharmacy — customer landing.
 ///
@@ -81,6 +82,16 @@ class PharmacyLandingScreen extends ConsumerWidget {
     if (label == 'Upload Prescription') {
       Navigator.push(context,
           MaterialPageRoute(builder: (_) => const PharmacyUploadScreen()));
+      return;
+    }
+    if (label == 'My Pharmacy Orders') {
+      Navigator.push(context,
+          MaterialPageRoute(builder: (_) => const PharmacyOrdersScreen(initialTab: 1)));
+      return;
+    }
+    if (label == 'Prescription History') {
+      Navigator.push(context,
+          MaterialPageRoute(builder: (_) => const PharmacyOrdersScreen()));
       return;
     }
     // Remaining flows land in later phases; until each is enabled, be honest.
