@@ -1,0 +1,181 @@
+import 'dart:io';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
+import '../../../config/supabase_config.dart';
+import '../models/pharmacy_models.dart';
+
+/// Backend access for the pharmacy customer journey. All writes go through the
+/// `pharmacy_*` tables + SECURITY DEFINER RPCs defined in the pharmacy
+/// migrations. RLS confines a customer to their own rows; the RPCs enforce the
+/// state machine and feature flags (every live feature is OFF until compliance).
+class PharmacyService {
+  PharmacyService(this._client);
+  final SupabaseClient _client;
+
+  static const _rxBucket = 'pharmacy-rx';
+  static const _uuid = Uuid();
+
+  // ── Discovery ──────────────────────────────────────────────────────────────
+  /// Live (approved + active) pharmacies. RLS already hides non-live ones.
+  Future<List<Pharmacy>> livePharmacies() async {
+    final rows = await _client
+        .from('pharmacies')
+        .select(
+            'id, business_name, address, latitude, longitude, logo_url, '
+            'supports_insurance, supports_nhf, response_target_mins, accepting_orders')
+        .eq('verification_status', 'approved')
+        .eq('is_active', true)
+        .order('business_name');
+    return (rows as List)
+        .map((e) => Pharmacy.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  // ── Patients ────────────────────────────────────────────────────────────────
+  Future<List<PatientProfile>> myPatients() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await _client
+        .from('pharmacy_patient_profiles')
+        .select('id, full_name, relationship, date_of_birth, contact_phone, is_self')
+        .eq('account_user_id', uid)
+        .order('is_self', ascending: false)
+        .order('full_name');
+    return (rows as List)
+        .map((e) => PatientProfile.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// Create a patient profile (self or an authorized dependent). Records the
+  /// authorization attestation alongside it.
+  Future<PatientProfile> addPatient({
+    required String fullName,
+    required String relationship,
+    DateTime? dateOfBirth,
+    String? contactPhone,
+  }) async {
+    final uid = _client.auth.currentUser!.id;
+    final isSelf = relationship == 'self';
+    final row = await _client
+        .from('pharmacy_patient_profiles')
+        .insert({
+          'account_user_id': uid,
+          'full_name': fullName.trim(),
+          'relationship': relationship,
+          if (dateOfBirth != null)
+            'date_of_birth': dateOfBirth.toIso8601String().substring(0, 10),
+          if (contactPhone != null && contactPhone.trim().isNotEmpty)
+            'contact_phone': contactPhone.trim(),
+          'is_self': isSelf,
+        })
+        .select()
+        .single();
+    final patient = PatientProfile.fromJson(Map<String, dynamic>.from(row));
+    // authorization record (self or attested-authorized for a dependent)
+    await _client.from('pharmacy_patient_authorizations').insert({
+      'patient_id': patient.id,
+      'account_user_id': uid,
+      'authorization_type': isSelf ? 'self' : 'attested_authorized',
+      'attested': true,
+      'attested_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    return patient;
+  }
+
+  // ── Prescription draft + documents ───────────────────────────────────────────
+  /// Creates a DRAFT prescription so uploaded documents have a parent id.
+  Future<Prescription> createDraft({
+    required String patientId,
+    String? pharmacyId,
+    String? deliveryAddress,
+    double? deliveryLat,
+    double? deliveryLng,
+  }) async {
+    final uid = _client.auth.currentUser!.id;
+    final row = await _client
+        .from('pharmacy_prescriptions')
+        .insert({
+          'customer_id': uid,
+          'patient_id': patientId,
+          if (pharmacyId != null) 'pharmacy_id': pharmacyId,
+          if (deliveryAddress != null) 'delivery_address': deliveryAddress,
+          if (deliveryLat != null) 'delivery_lat': deliveryLat,
+          if (deliveryLng != null) 'delivery_lng': deliveryLng,
+          'status': 'draft',
+        })
+        .select('id, reference_no, status')
+        .single();
+    return Prescription.fromJson(Map<String, dynamic>.from(row));
+  }
+
+  /// Uploads one prescription page to the PRIVATE pharmacy-rx bucket under
+  /// `<uid>/<rx_id>/<file_uuid>` (storage RLS requires the uid prefix; no PHI in
+  /// the path) and records a document row. Returns the storage path.
+  Future<String> uploadDocument({
+    required String prescriptionId,
+    required File file,
+    required int pageNo,
+    String contentType = 'image/jpeg',
+  }) async {
+    final uid = _client.auth.currentUser!.id;
+    final ext = contentType == 'application/pdf' ? 'pdf' : 'jpg';
+    final path = '$uid/$prescriptionId/${_uuid.v4()}.$ext';
+    await _client.storage.from(_rxBucket).upload(
+          path,
+          file,
+          fileOptions: FileOptions(contentType: contentType, upsert: false),
+        );
+    final size = await file.length();
+    await _client.from('pharmacy_prescription_documents').insert({
+      'prescription_id': prescriptionId,
+      'storage_bucket': _rxBucket,
+      'storage_path': path,
+      'page_no': pageNo,
+      'content_type': contentType,
+      'byte_size': size,
+    });
+    return path;
+  }
+
+  Future<void> removeDocument(String prescriptionId, String storagePath) async {
+    await _client.storage.from(_rxBucket).remove([storagePath]);
+    await _client
+        .from('pharmacy_prescription_documents')
+        .delete()
+        .eq('prescription_id', prescriptionId)
+        .eq('storage_path', storagePath);
+  }
+
+  /// Attest + submit: sets attestation on the draft, then calls the RPC that
+  /// moves it to 'submitted' (enforces attestation, a document, and flags).
+  Future<Prescription> attestAndSubmit({
+    required String prescriptionId,
+    String? pharmacyId,
+  }) async {
+    await _client
+        .from('pharmacy_prescriptions')
+        .update({'patient_attested': true})
+        .eq('id', prescriptionId);
+    final row = await _client.rpc('submit_pharmacy_prescription', params: {
+      'p_prescription_id': prescriptionId,
+      'p_pharmacy_id': pharmacyId,
+    });
+    final map = row is List
+        ? Map<String, dynamic>.from(row.first)
+        : Map<String, dynamic>.from(row as Map);
+    return Prescription.fromJson(map);
+  }
+
+  /// Best-effort cleanup if the user abandons a draft mid-wizard.
+  Future<void> discardDraft(String prescriptionId) async {
+    try {
+      await _client
+          .from('pharmacy_prescriptions')
+          .delete()
+          .eq('id', prescriptionId)
+          .eq('status', 'draft');
+    } catch (_) {/* non-fatal */}
+  }
+}
+
+final pharmacyService = PharmacyService(SupabaseConfig.client);

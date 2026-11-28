@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../utils/app_feedback_widgets.dart';
+import 'pharmacy_upload_screen.dart';
 
 /// HotBite Health & Pharmacy — customer landing.
 ///
@@ -77,7 +78,12 @@ class PharmacyLandingScreen extends ConsumerWidget {
   }
 
   void _onAction(BuildContext context, String label) {
-    // Backend flows land in later phases; until each is enabled, be honest.
+    if (label == 'Upload Prescription') {
+      Navigator.push(context,
+          MaterialPageRoute(builder: (_) => const PharmacyUploadScreen()));
+      return;
+    }
+    // Remaining flows land in later phases; until each is enabled, be honest.
     AppSnackbar.info(context,
         '$label is coming soon — HotBite Pharmacy is being set up with licensed partners.');
   }
