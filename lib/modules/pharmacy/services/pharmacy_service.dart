@@ -395,6 +395,59 @@ class PharmacyService {
         params: {'p_delivery_id': deliveryId, 'p_driver_id': driverUserId});
   }
 
+  // ── Admin side ───────────────────────────────────────────────────────────────
+  Future<Map<String, dynamic>> adminOverview() async {
+    final row = await _client.rpc('pharmacy_admin_overview');
+    return Map<String, dynamic>.from(row as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> adminPharmacies() async {
+    final rows = await _client
+        .from('pharmacies')
+        .select('id, business_name, pharmacy_reg_no, address, contact_phone, '
+            'verification_status, is_active, delivery_operational, created_at')
+        .order('created_at', ascending: false);
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<void> adminSetPharmacyStatus(String id, String status,
+      {bool? active}) async {
+    await _client.rpc('pharmacy_admin_set_status',
+        params: {'p_pharmacy': id, 'p_status': status, 'p_active': active});
+  }
+
+  Future<List<Map<String, dynamic>>> adminPendingCredentials() async {
+    final rows = await _client
+        .from('pharmacist_credentials')
+        .select('id, registration_no, expires_on, verification_status, '
+            'pharmacy_id, user_id, pharmacies(business_name), users(full_name)')
+        .inFilter('verification_status', ['pending', 'in_review'])
+        .order('created_at', ascending: true);
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<void> adminSetCredentialStatus(String id, String status,
+      {String? reason}) async {
+    await _client.rpc('pharmacy_admin_set_credential_status',
+        params: {'p_credential': id, 'p_status': status, 'p_reason': reason});
+  }
+
+  Future<Map<String, bool>> pharmacyFlags() async {
+    final rows = await _client
+        .from('app_config')
+        .select('key, value')
+        .or('key.like.pharmacy_%,key.eq.service_pharmacy_enabled');
+    final out = <String, bool>{};
+    for (final r in (rows as List)) {
+      out[r['key'].toString()] = r['value'].toString() == 'true';
+    }
+    return out;
+  }
+
+  Future<void> adminSetFlag(String key, bool on) async {
+    await _client.rpc('pharmacy_admin_set_flag', params: {'p_key': key, 'p_on': on});
+  }
+
   /// Best-effort cleanup if the user abandons a draft mid-wizard.
   Future<void> discardDraft(String prescriptionId) async {
     try {

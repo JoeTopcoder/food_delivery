@@ -185,6 +185,7 @@ import 'modules/gas/screens/customer/gas_landing_screen.dart';
 import 'modules/pharmacy/screens/customer/pharmacy_landing_screen.dart';
 import 'modules/pharmacy/screens/pharmacy/pharmacy_dashboard_screen.dart';
 import 'modules/pharmacy/screens/driver/pharmacy_driver_screen.dart';
+import 'modules/pharmacy/screens/admin/pharmacy_admin_screen.dart';
 import 'modules/gas/screens/supplier/gas_supplier_dashboard_screen.dart';
 import 'modules/gas/screens/admin/gas_admin_screen.dart';
 import 'modules/car_services/screens/customer/car_service_provider_detail_screen.dart';
@@ -2128,6 +2129,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 builder: (_) => const RoleGuard(
                   allowedRoles: ['driver'],
                   child: PharmacyDriverScreen(),
+                ),
+              );
+            case '/pharmacy-admin':
+              return MaterialPageRoute(
+                builder: (_) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: PharmacyAdminScreen(),
                 ),
               );
             case '/gas-supplier-dashboard':

@@ -68,3 +68,24 @@ final driverDeliveriesProvider =
     FutureProvider.autoDispose<List<PharmacyDelivery>>((ref) {
   return ref.watch(pharmacyServiceProvider).driverDeliveries();
 });
+
+// ── Admin side ────────────────────────────────────────────────────────────────
+final pharmacyAdminOverviewProvider =
+    FutureProvider.autoDispose<Map<String, dynamic>>((ref) {
+  return ref.watch(pharmacyServiceProvider).adminOverview();
+});
+
+final adminPharmaciesProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return ref.watch(pharmacyServiceProvider).adminPharmacies();
+});
+
+final adminPendingCredentialsProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return ref.watch(pharmacyServiceProvider).adminPendingCredentials();
+});
+
+final pharmacyFlagsProvider =
+    FutureProvider.autoDispose<Map<String, bool>>((ref) {
+  return ref.watch(pharmacyServiceProvider).pharmacyFlags();
+});
