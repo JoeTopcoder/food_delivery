@@ -32,6 +32,7 @@ class DeliveryRegionService {
     required double longitude,
     double radiusKm = 10.0,
     List<LatLng>? polygon,
+    bool isExclusion = false,
   }) async {
     final res = await _client
         .from('delivery_regions')
@@ -41,6 +42,7 @@ class DeliveryRegionService {
           'longitude': longitude,
           'radius_km': radiusKm,
           'is_active': true,
+          'is_exclusion': isExclusion,
           if (polygon != null && polygon.length >= 3)
             'polygon': polygon
                 .map((p) => {'lat': p.latitude, 'lng': p.longitude})

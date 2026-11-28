@@ -63,9 +63,11 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
           PolygonLayer(
             polygons: polygonRegions.map((r) {
               final isSelected = r.id == _selectedRegionId;
-              final color = r.isActive
-                  ? const Color(0xFF10B981)
-                  : const Color(0xFF9CA3AF);
+              final color = r.isExclusion
+                  ? const Color(0xFFEF4444)
+                  : r.isActive
+                      ? const Color(0xFF10B981)
+                      : const Color(0xFF9CA3AF);
               return Polygon(
                 points: r.polygon!,
                 color: color.withValues(alpha: isSelected ? 0.35 : 0.18),
@@ -77,9 +79,11 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
           CircleLayer(
             circles: circleRegions.map((r) {
               final isSelected = r.id == _selectedRegionId;
-              final color = r.isActive
-                  ? const Color(0xFF10B981)
-                  : const Color(0xFF9CA3AF);
+              final color = r.isExclusion
+                  ? const Color(0xFFEF4444)
+                  : r.isActive
+                      ? const Color(0xFF10B981)
+                      : const Color(0xFF9CA3AF);
               return CircleMarker(
                 point: LatLng(r.latitude, r.longitude),
                 radius: r.radiusKm * 1000,
@@ -413,16 +417,23 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
     if (result != null && ctx.mounted) {
       try {
         final service = ref.read(deliveryRegionServiceProvider);
+        final isExclusion = result['isExclusion'] as bool? ?? false;
         await service.create(
           name: result['name'] as String,
           latitude: result['latitude'] as double,
           longitude: result['longitude'] as double,
           radiusKm: result['radiusKm'] as double,
           polygon: result['polygon'] as List<LatLng>?,
+          isExclusion: isExclusion,
         );
         ref.invalidate(allRegionsProvider);
         if (ctx.mounted) {
-          AppSnackbar.success(ctx, 'Region "${result['name']}" saved');
+          AppSnackbar.success(
+            ctx,
+            isExclusion
+                ? 'No-delivery area "${result['name']}" added'
+                : 'Region "${result['name']}" saved',
+          );
         }
       } catch (e) {
         if (ctx.mounted) {
@@ -508,6 +519,7 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
   final MapController _mapController = MapController();
   final List<LatLng> _points = [];
   final _nameCtrl = TextEditingController();
+  bool _noDelivery = false;
 
   @override
   void dispose() {
@@ -553,6 +565,7 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
       'longitude': c.longitude,
       'radiusKm': 10.0,
       'polygon': List<LatLng>.from(_points),
+      'isExclusion': _noDelivery,
     });
   }
 
@@ -699,6 +712,19 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _noDelivery,
+                    activeThumbColor: const Color(0xFFEF4444),
+                    title: const Text('No-delivery area',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    subtitle: const Text(
+                      'Block delivery to any address inside this area',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onChanged: (v) => setState(() => _noDelivery = v),
                   ),
                   const SizedBox(height: 12),
                   Row(
