@@ -419,6 +419,7 @@
   static bool serviceLaundryEnabled = false;
   static bool serviceCarServiceEnabled = false;
   static bool serviceGasEnabled = false; // Cooking Gas (LPG) vertical — off by default
+  static bool servicePharmacyEnabled = false; // Health & Pharmacy vertical — off until compliance
 
   // ── Grocery white-label storefront ───────────────────────────────────────
   // Partner grocery stores are anonymised to customers: they never see the real

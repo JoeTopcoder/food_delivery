@@ -26,6 +26,7 @@ class ServiceLauncherGrid extends ConsumerWidget {
     final laundryOn = ref.watch(serviceEnabledProvider('laundry'));
     final carOn = ref.watch(serviceEnabledProvider('car_service'));
     final gasOn = ref.watch(serviceEnabledProvider('gas'));
+    final pharmacyOn = ref.watch(serviceEnabledProvider('pharmacy'));
 
     // The "More" hub only appears when there's at least one extra service
     // behind it.
@@ -58,6 +59,14 @@ class ServiceLauncherGrid extends ConsumerWidget {
           label: 'Cooking Gas',
           color: const Color(0xFFD7263D),
           onTap: () => Navigator.pushNamed(context, '/gas'),
+        ),
+      if (pharmacyOn)
+        _ServiceTile(
+          icon: Icons.medication_rounded,
+          emoji: '💊',
+          label: 'Pharmacy',
+          color: const Color(0xFF0E9F6E),
+          onTap: () => Navigator.pushNamed(context, '/pharmacy'),
         ),
       // Drinks & Snacks browses the existing "Drinks" food category — it reuses
       // the category browse screen, it does not create a new catalogue.
