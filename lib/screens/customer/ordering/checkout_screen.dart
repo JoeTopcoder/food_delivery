@@ -24,6 +24,7 @@ import '../../../models/money/saved_card_model.dart';
 import '../../../providers/money/payment_provider.dart';
 import '../../../config/supabase_config.dart';
 import '../../../utils/app_theme.dart';
+import '../wallet_payments/add_card_screen.dart';
 import '../../../utils/context_extensions.dart';
 import '../../../providers/money/wallet_provider.dart';
 import '../ordering/order_success_screen.dart';
@@ -1105,12 +1106,47 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        'Add a card from your Wallet first',
+                                        'Add a card to pay by Credit / Debit',
                                         style: TextStyle(
                                           fontSize: Responsive.smallText(
                                             context,
                                           ),
                                           color: Colors.grey.shade700,
+                                        ),
+                                        textAlign: TextAlign.center,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: ElevatedButton.icon(
+                                          onPressed: () async {
+                                            final added = await Navigator.of(
+                                              context,
+                                            ).push<bool>(
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    const AddCardScreen(),
+                                              ),
+                                            );
+                                            if (added == true &&
+                                                currentUserId != null) {
+                                              ref.invalidate(savedCardsProvider(
+                                                  currentUserId));
+                                            }
+                                          },
+                                          icon: const Icon(Icons.add, size: 18),
+                                          label: const Text('Add Card'),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor:
+                                                AppTheme.primaryColor,
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 12),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                          ),
                                         ),
                                       ),
                                     ],
