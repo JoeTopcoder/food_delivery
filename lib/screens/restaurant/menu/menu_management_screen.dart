@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../models/catalog/menu_model.dart';
+import '../../../models/catalog/restaurant_model.dart';
 import '../../../providers/auth_user/auth_provider.dart';
 import '../../../providers/auth_user/user_provider.dart';
 import '../../../services/food/menu_service.dart';
@@ -171,6 +172,11 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
           appBar: AppBar(
             title: const Text('Menu Management'),
             actions: [
+              IconButton(
+                tooltip: 'Category shown first',
+                icon: const Icon(Icons.star_outline_rounded),
+                onPressed: () => _showLeadCategoryPicker(context, restaurant),
+              ),
               IconButton(
                 icon: const Icon(Icons.refresh),
                 onPressed: () => ref.invalidate(
@@ -444,6 +450,85 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
             ref.invalidate(restaurantMenuManagementProvider(restaurantId)),
       ),
     );
+  }
+
+  /// Let the restaurant pick which category shows FIRST on its customer page.
+  Future<void> _showLeadCategoryPicker(
+    BuildContext context,
+    Restaurant restaurant,
+  ) async {
+    final menu =
+        ref.read(restaurantMenuManagementProvider(restaurant.id)).valueOrNull ??
+            const <MenuItem>[];
+    final cats = (<String>{for (final m in menu) m.category}.toList())..sort();
+    if (cats.isEmpty) {
+      AppSnackbar.info(context, 'Add menu items first.');
+      return;
+    }
+    String? selected = restaurant.featuredCategory;
+    const sentinelDefault = '__default__';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Show first on your page'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                RadioListTile<String?>(
+                  title: const Text('Default order'),
+                  value: null,
+                  groupValue: selected,
+                  onChanged: (v) => setLocal(() => selected = v),
+                ),
+                ...cats.map(
+                  (c) => RadioListTile<String?>(
+                    title: Text(c),
+                    value: c,
+                    groupValue: selected,
+                    onChanged: (v) => setLocal(() => selected = v),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () =>
+                  Navigator.pop(ctx, selected ?? sentinelDefault),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null) return; // cancelled
+    final value = result == sentinelDefault ? null : result;
+    try {
+      await Supabase.instance.client
+          .from('restaurants')
+          .update({'featured_category': value}).eq('id', restaurant.id);
+      if (widget.adminRestaurantId != null) {
+        ref.invalidate(restaurantByIdProvider(restaurant.id));
+      } else {
+        final uid = ref.read(currentUserIdProvider);
+        if (uid != null) ref.invalidate(restaurantByOwnerProvider(uid));
+      }
+      if (context.mounted) {
+        AppSnackbar.success(
+          context,
+          value == null ? 'Using the default order' : 'Showing "$value" first',
+        );
+      }
+    } catch (e) {
+      if (context.mounted) AppSnackbar.error(context, friendlyError(e));
+    }
   }
 
   void _showAddMenuItemDialog(

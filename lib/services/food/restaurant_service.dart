@@ -14,7 +14,7 @@ const _kRestaurantListCols = 'id, name, image_url, cuisine_type, rating, '
     'review_count, delivery_fee, estimated_delivery_time, is_open, '
     'is_verified, address, latitude, longitude, store_type, tags, '
     'opening_time, closing_time, operating_hours, commission_rate, owner_id, created_at, updated_at, '
-    'chain_id, chain_name';
+    'chain_id, chain_name, featured_category';
 
 class RestaurantService {
   final SupabaseClient _supabaseClient;

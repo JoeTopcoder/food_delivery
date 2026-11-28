@@ -1072,10 +1072,18 @@ class _RestaurantDetailScreenState
                     // Order sections so the main menu (food dishes) always shows
                     // first; push Soup, Sides and Beverages to the end. Stable
                     // within each group so the original order is otherwise kept.
+                    final featured =
+                        widget.restaurant.featuredCategory?.trim().toLowerCase();
                     int sectionRank(String c) {
                       final l = c.toLowerCase();
+                      // The restaurant's chosen lead category wins outright.
+                      if (featured != null &&
+                          featured.isNotEmpty &&
+                          l == featured) {
+                        return -3;
+                      }
                       // Main menu (Mains / Main Course / Main Dishes / Main
-                      // Entrees …) always shows first.
+                      // Entrees …) shows first otherwise.
                       if (l.contains('main')) return -2;
                       if (l.contains('lunch')) return -1;
                       if (l.contains('beverage') || l.contains('drink')) return 3;
