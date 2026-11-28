@@ -395,6 +395,59 @@ class PharmacyService {
         params: {'p_delivery_id': deliveryId, 'p_driver_id': driverUserId});
   }
 
+  // ── Refills + OTC (customer) ─────────────────────────────────────────────────
+  /// Completed prescriptions the customer can request a refill of.
+  Future<List<Prescription>> refillablePrescriptions() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await _client
+        .from('pharmacy_prescriptions')
+        .select('id, reference_no, status, submitted_at, pharmacies(business_name)')
+        .eq('customer_id', uid)
+        .eq('status', 'completed')
+        .order('created_at', ascending: false);
+    return (rows as List)
+        .map((e) => Prescription.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<Prescription> requestRefill(String sourcePrescriptionId) async {
+    final row = await _client.rpc('request_pharmacy_refill',
+        params: {'p_source_prescription': sourcePrescriptionId});
+    final map = row is List
+        ? Map<String, dynamic>.from(row.first)
+        : Map<String, dynamic>.from(row as Map);
+    return Prescription.fromJson(map);
+  }
+
+  /// Active OTC products of live pharmacies (with pharmacy name).
+  Future<List<Map<String, dynamic>>> otcProducts() async {
+    final rows = await _client
+        .from('pharmacy_otc_products')
+        .select('id, pharmacy_id, name, description, image_url, category, '
+            'classification, price_cents, age_restricted, pharmacies(business_name)')
+        .eq('is_active', true)
+        .order('name');
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  /// Place an OTC order (items: [{product_id, qty}]) for one pharmacy.
+  Future<PharmacyOrder> placeOtcOrder({
+    required String pharmacyId,
+    required List<Map<String, dynamic>> items,
+    required String deliveryAddress,
+  }) async {
+    final row = await _client.rpc('place_pharmacy_otc_order', params: {
+      'p_pharmacy': pharmacyId,
+      'p_items': items,
+      'p_delivery_address': deliveryAddress,
+    });
+    final map = row is List
+        ? Map<String, dynamic>.from(row.first)
+        : Map<String, dynamic>.from(row as Map);
+    return PharmacyOrder.fromJson(map);
+  }
+
   // ── Admin side ───────────────────────────────────────────────────────────────
   Future<Map<String, dynamic>> adminOverview() async {
     final row = await _client.rpc('pharmacy_admin_overview');

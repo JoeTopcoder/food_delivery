@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../utils/app_feedback_widgets.dart';
 import 'pharmacy_upload_screen.dart';
 import 'pharmacy_orders_screen.dart';
+import 'pharmacy_refill_screen.dart';
+import 'pharmacy_otc_screen.dart';
 
 /// HotBite Health & Pharmacy — customer landing.
 ///
@@ -92,6 +94,24 @@ class PharmacyLandingScreen extends ConsumerWidget {
     if (label == 'Prescription History') {
       Navigator.push(context,
           MaterialPageRoute(builder: (_) => const PharmacyOrdersScreen()));
+      return;
+    }
+    if (label == 'Request a Refill') {
+      Navigator.push(context,
+          MaterialPageRoute(builder: (_) => const PharmacyRefillScreen()));
+      return;
+    }
+    if (label == 'Over-the-Counter') {
+      Navigator.push(context,
+          MaterialPageRoute(builder: (_) => const PharmacyOtcScreen()));
+      return;
+    }
+    if (label == 'Health & Wellness') {
+      Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) =>
+                  const PharmacyOtcScreen(title: 'Health & Wellness')));
       return;
     }
     // Remaining flows land in later phases; until each is enabled, be honest.

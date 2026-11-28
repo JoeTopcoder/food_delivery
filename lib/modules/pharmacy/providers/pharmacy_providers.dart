@@ -69,6 +69,18 @@ final driverDeliveriesProvider =
   return ref.watch(pharmacyServiceProvider).driverDeliveries();
 });
 
+/// Completed prescriptions eligible for refill.
+final refillablePrescriptionsProvider =
+    FutureProvider.autoDispose<List<Prescription>>((ref) {
+  return ref.watch(pharmacyServiceProvider).refillablePrescriptions();
+});
+
+/// Active OTC products across live pharmacies.
+final otcProductsProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return ref.watch(pharmacyServiceProvider).otcProducts();
+});
+
 // ── Admin side ────────────────────────────────────────────────────────────────
 final pharmacyAdminOverviewProvider =
     FutureProvider.autoDispose<Map<String, dynamic>>((ref) {
