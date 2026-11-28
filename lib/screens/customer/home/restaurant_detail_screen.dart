@@ -1064,9 +1064,11 @@ class _RestaurantDetailScreenState
                         ),
                       );
                     }
-                    // Group items by category
+                    // Group items by category. Hide items not offered today
+                    // (per-day menus, e.g. daily soups/specials).
                     final grouped = <String, List<MenuItem>>{};
                     for (final item in menuItems) {
+                      if (!item.isAvailableToday) continue;
                       grouped.putIfAbsent(item.category, () => []).add(item);
                     }
                     // Order sections so the main menu (food dishes) always shows
