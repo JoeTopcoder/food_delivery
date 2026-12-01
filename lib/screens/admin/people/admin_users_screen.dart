@@ -35,6 +35,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     ref.invalidate(allUsersProvider);
     ref.invalidate(usersByRoleProvider);
     ref.invalidate(userSearchProvider);
+    ref.invalidate(userStatisticsProvider);
   }
 
   void _showUserDetails(user_models.User user) {
@@ -106,6 +107,24 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
         : _selectedRole == 'all'
         ? ref.watch(allUsersProvider((0, 100)))
         : ref.watch(usersByRoleProvider(_selectedRole));
+
+    // Per-role counts for the filter chips (e.g. "Customers (1,204)").
+    final stats = ref.watch(userStatisticsProvider).valueOrNull;
+    final roleCounts = <String, int?>{
+      'all': stats?['total_users'] as int?,
+      'user': stats?['customers'] as int?,
+      'restaurant': stats?['restaurants'] as int?,
+      'driver': stats?['drivers'] as int?,
+    };
+    String fmtCount(int n) {
+      final s = n.toString();
+      final b = StringBuffer();
+      for (var i = 0; i < s.length; i++) {
+        if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+        b.write(s[i]);
+      }
+      return b.toString();
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -191,11 +210,15 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                         role,
                       ) {
                         final selected = _selectedRole == role;
-                        final label = role == 'all'
+                        final baseLabel = role == 'all'
                             ? 'All'
                             : role == 'user'
                             ? 'Customers'
                             : '${role[0].toUpperCase()}${role.substring(1)}s';
+                        final count = roleCounts[role];
+                        final label = count == null
+                            ? baseLabel
+                            : '$baseLabel (${fmtCount(count)})';
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: FilterChip(
@@ -781,6 +804,10 @@ class _UserDetailsSheet extends ConsumerWidget {
                     size: 14, color: Color(0xFF9CA3AF))),
           ),
 
+          const SizedBox(height: 12),
+          // Saved delivery addresses (full text + navigate-to-maps).
+          _CustomerAddresses(userId: user.id),
+
           const SizedBox(height: 8),
           // Wallet balance + order history summary
           _CustomerActivity(userId: user.id),
@@ -1067,6 +1094,150 @@ class _CustomerCart extends ConsumerWidget {
                               style: const TextStyle(fontSize: 12.5),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Admin view of a customer's saved delivery addresses, each with a button that
+/// opens it in the phone's maps app (coordinates when available, else the text).
+class _CustomerAddresses extends ConsumerWidget {
+  final String userId;
+  const _CustomerAddresses({required this.userId});
+
+  Future<void> _openInMaps(
+      BuildContext context, Map<String, dynamic> a) async {
+    final lat = (a['latitude'] as num?)?.toDouble();
+    final lng = (a['longitude'] as num?)?.toDouble();
+    final addr = (a['address'] as String?)?.trim() ?? '';
+    final dest = (lat != null && lng != null && !(lat == 0 && lng == 0))
+        ? '$lat,$lng'
+        : Uri.encodeComponent(addr);
+    if (dest.isEmpty) return;
+    final uri = Uri.parse(
+        'https://www.google.com/maps/search/?api=1&query=$dest');
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && context.mounted) {
+        AppSnackbar.error(context, 'Could not open maps');
+      }
+    } catch (_) {
+      if (context.mounted) AppSnackbar.error(context, 'Could not open maps');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final addrAsync = ref.watch(customerAddressesProvider(userId));
+    return addrAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (addresses) {
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(12),
+            border:
+                Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.location_on_outlined,
+                      size: 16, color: Color(0xFF2563EB)),
+                  const SizedBox(width: 6),
+                  const Text('Saved Addresses',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  const Spacer(),
+                  if (addresses.isNotEmpty)
+                    Text('${addresses.length}',
+                        style:
+                            TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (addresses.isEmpty)
+                Text('No saved address',
+                    style:
+                        TextStyle(fontSize: 12.5, color: Colors.grey.shade600))
+              else
+                ...addresses.map((a) {
+                  final label = (a['label'] as String?)?.trim() ?? '';
+                  final addr = (a['address'] as String?)?.trim() ?? '';
+                  final isDefault = a['is_default'] == true;
+                  final hasCoords = (a['latitude'] as num?) != null &&
+                      (a['longitude'] as num?) != null;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (label.isNotEmpty || isDefault)
+                                Row(
+                                  children: [
+                                    if (label.isNotEmpty)
+                                      Text(label,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 12.5)),
+                                    if (isDefault) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF2563EB)
+                                              .withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: const Text('Default',
+                                            style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color: Color(0xFF2563EB))),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              Text(
+                                addr.isEmpty ? '(no address text)' : addr,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          tooltip: hasCoords
+                              ? 'Open in maps'
+                              : 'Search address in maps',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                              minWidth: 36, minHeight: 36),
+                          icon: const Icon(Icons.directions_rounded,
+                              size: 20, color: Color(0xFF2563EB)),
+                          onPressed: (addr.isEmpty && !hasCoords)
+                              ? null
+                              : () => _openInMaps(context, a),
                         ),
                       ],
                     ),

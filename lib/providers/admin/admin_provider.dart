@@ -49,6 +49,22 @@ final userDefaultAddressesProvider =
   return map;
 });
 
+/// A customer's saved addresses, for the admin user-details view — default
+/// first, then newest. Each row carries the full address text plus coordinates
+/// (when the customer geocoded it) so admin can navigate to it on a map.
+final customerAddressesProvider = riverpod_pkg.FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, userId) async {
+  final rows = await SupabaseConfig.client
+      .from('user_addresses')
+      .select('label, address, latitude, longitude, is_default, created_at')
+      .eq('user_id', userId)
+      .order('is_default', ascending: false)
+      .order('created_at', ascending: false);
+  return (rows as List)
+      .map((r) => Map<String, dynamic>.from(r as Map))
+      .toList();
+});
+
 /// A customer's current (server-synced) cart, for the admin user view. Null when
 /// the customer has nothing in their cart.
 final customerCartProvider = riverpod_pkg.FutureProvider.autoDispose
