@@ -247,8 +247,8 @@ export async function handle(request: Request): Promise<Response> {
         "metadata[order_id]": orderId,
         "metadata[user_id]": userData.user.id,
         "metadata[type]": txnType,
-        // What the customer sees on their card statement (5–22 chars).
-        statement_descriptor_suffix: "HotBite Tech",
+        // Statement descriptor comes from the Stripe account prefix
+        // ("HOTBITE TECHNOLOGIES"); no per-charge suffix (22-char cap).
         receipt_email: email,
         description:
           txnType === "wallet_topup"
@@ -848,8 +848,8 @@ export async function handle(request: Request): Promise<Response> {
         "metadata[user_id]": userData.user.id,
         "metadata[type]": txnType,
         "metadata[jmd_amount]": String(amount),
-        // What the customer sees on their card statement (5–22 chars).
-        statement_descriptor_suffix: "HotBite Tech",
+        // Statement descriptor comes from the Stripe account prefix
+        // ("HOTBITE TECHNOLOGIES"); no per-charge suffix (22-char cap).
         receipt_email: email,
         description,
       });
@@ -969,8 +969,8 @@ export async function handle(request: Request): Promise<Response> {
         "metadata[order_id]": orderId,
         "metadata[user_id]": userData.user.id,
         "metadata[type]": txnType,
-        // What the customer sees on their card statement (5–22 chars).
-        statement_descriptor_suffix: "HotBite Tech",
+        // Statement descriptor comes from the Stripe account prefix
+        // ("HOTBITE TECHNOLOGIES"); no per-charge suffix (22-char cap).
         receipt_email: email,
         description,
       });
