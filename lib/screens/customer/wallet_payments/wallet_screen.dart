@@ -1390,7 +1390,17 @@ class _SavedCardTileState extends State<_SavedCardTile> {
                       if (isPending && card.timeRemaining != null) ...[
                         const SizedBox(height: 2),
                         Text(
-                          '${card.timeRemaining!.inMinutes} min to verify',
+                          () {
+                            final r = card.timeRemaining!;
+                            if (r.inHours >= 1) {
+                              final h = r.inHours;
+                              final m = r.inMinutes % 60;
+                              return m > 0
+                                  ? '${h}h ${m}m to verify'
+                                  : '${h}h to verify';
+                            }
+                            return '${r.inMinutes} min to verify';
+                          }(),
                           style: TextStyle(
                             fontSize: 11,
                             color: Colors.orange.shade700,
