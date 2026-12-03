@@ -253,7 +253,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Quick to Order. Fast to Deliver.',
+                      'Convenience at Your Fingertips.',
                       style: TextStyle(
                         fontSize: 13,
                         fontStyle: FontStyle.italic,
