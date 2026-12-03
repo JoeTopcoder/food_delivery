@@ -1074,8 +1074,16 @@ class _RestaurantDetailScreenState
                     // Order sections so the main menu (food dishes) always shows
                     // first; push Soup, Sides and Beverages to the end. Stable
                     // within each group so the original order is otherwise kept.
-                    final featured =
-                        widget.restaurant.featuredCategory?.trim().toLowerCase();
+                    // Read the lead category from fresh data when available —
+                    // the passed-in restaurant can be a stale cached copy whose
+                    // featured_category predates an admin change.
+                    final freshRestaurant =
+                        ref.watch(restaurantByIdProvider(widget.restaurant.id))
+                            .valueOrNull;
+                    final featured = (freshRestaurant ?? widget.restaurant)
+                        .featuredCategory
+                        ?.trim()
+                        .toLowerCase();
                     int sectionRank(String c) {
                       final l = c.toLowerCase();
                       // The restaurant's chosen lead category wins outright.
