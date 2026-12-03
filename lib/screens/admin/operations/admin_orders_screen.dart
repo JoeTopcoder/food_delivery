@@ -1963,11 +1963,14 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 5),
                       child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${it['quantity'] ?? 1}×',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w700, fontSize: 13)),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Text('${it['quantity'] ?? 1}×',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 13)),
+                          ),
                           const SizedBox(width: 8),
                           _ItemThumb(url: it['image_url'] as String?),
                           const SizedBox(width: 10),
@@ -1975,35 +1978,86 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                    (it['item_name'] ?? 'Item').toString(),
-                                    style: const TextStyle(fontSize: 13)),
-                                // Selected options/sides (e.g. meat flavor).
+                                // Item name + line total on the same row.
+                                Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                          (it['item_name'] ?? 'Item')
+                                              .toString(),
+                                          style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600)),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                        _money(
+                                            it['subtotal'] ?? it['price']),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13)),
+                                  ],
+                                ),
+                                // Selected options/sides, each on its own
+                                // bulleted line with its add-on price.
                                 if ((it['sides'] as List?)?.isNotEmpty ?? false)
-                                  Text(
-                                    (it['sides'] as List).join(', '),
-                                    style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: scheme.primary,
-                                        fontWeight: FontWeight.w600),
-                                  ),
+                                  ...(it['sides'] as List).map((s) {
+                                    final sm = s as Map;
+                                    final sp =
+                                        (sm['price'] as num?)?.toDouble() ?? 0;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                                top: 4, right: 6),
+                                            child: Icon(Icons.circle,
+                                                size: 5,
+                                                color: scheme.primary),
+                                          ),
+                                          Expanded(
+                                            child: Text(
+                                              '${sm['name']}',
+                                              style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: scheme.primary,
+                                                  fontWeight: FontWeight.w600),
+                                            ),
+                                          ),
+                                          if (sp > 0)
+                                            Text(
+                                              '+${_money(sp)}',
+                                              style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: scheme.onSurfaceVariant,
+                                                  fontWeight: FontWeight.w500),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  }),
                                 if (((it['special_instructions'] ?? '')
                                         .toString()
                                         .trim()
                                         .isNotEmpty))
-                                  Text(
-                                    'Note: ${it['special_instructions']}',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        fontStyle: FontStyle.italic,
-                                        color: scheme.onSurfaceVariant),
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 3),
+                                    child: Text(
+                                      'Note: ${it['special_instructions']}',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontStyle: FontStyle.italic,
+                                          color: scheme.onSurfaceVariant),
+                                    ),
                                   ),
                               ],
                             ),
                           ),
-                          Text(_money(it['subtotal'] ?? it['price']),
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w600, fontSize: 13)),
                         ],
                       ),
                     ),
@@ -2169,18 +2223,21 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
       try {
         final sideRows = await SupabaseConfig.client
             .from('order_item_sides')
-            .select('order_item_id, side_name')
+            .select('order_item_id, side_name, side_price')
             .inFilter('order_item_id', itemIds);
-        final sidesByItem = <dynamic, List<String>>{};
+        final sidesByItem = <dynamic, List<Map<String, dynamic>>>{};
         for (final s in (sideRows as List)) {
           final oid = s['order_item_id'];
           final name = (s['side_name'] as String?)?.trim();
           if (name != null && name.isNotEmpty) {
-            (sidesByItem[oid] ??= <String>[]).add(name);
+            (sidesByItem[oid] ??= <Map<String, dynamic>>[]).add({
+              'name': name,
+              'price': (s['side_price'] as num?)?.toDouble() ?? 0,
+            });
           }
         }
         for (final it in items) {
-          it['sides'] = sidesByItem[it['id']] ?? const <String>[];
+          it['sides'] = sidesByItem[it['id']] ?? const <Map<String, dynamic>>[];
         }
       } catch (_) {/* options are best-effort */}
     }

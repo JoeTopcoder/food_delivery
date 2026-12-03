@@ -47,6 +47,7 @@ import 'screens/customer/ordering/cart_screen.dart';
 import 'screens/admin/finance/admin_margin_screen.dart';
 import 'screens/admin/core/admin_operating_dashboard_screen.dart';
 import 'screens/admin/finance/admin_survival_screen.dart';
+import 'screens/admin/finance/admin_tithes_screen.dart';
 import 'features/concierge/presentation/concierge_screen.dart';
 import 'screens/customer/grocery/grocery_cart_screen.dart';
 import 'screens/customer/ordering/checkout_screen.dart';
@@ -182,6 +183,10 @@ import 'screens/main_navigation_screen.dart';
 // Car Services module
 import 'modules/car_services/screens/customer/car_services_home_screen.dart';
 import 'modules/gas/screens/customer/gas_landing_screen.dart';
+import 'modules/pharmacy/screens/customer/pharmacy_landing_screen.dart';
+import 'modules/pharmacy/screens/pharmacy/pharmacy_dashboard_screen.dart';
+import 'modules/pharmacy/screens/driver/pharmacy_driver_screen.dart';
+import 'modules/pharmacy/screens/admin/pharmacy_admin_screen.dart';
 import 'modules/gas/screens/supplier/gas_supplier_dashboard_screen.dart';
 import 'modules/gas/screens/admin/gas_admin_screen.dart';
 import 'modules/car_services/screens/customer/car_service_provider_detail_screen.dart';
@@ -301,8 +306,15 @@ void main() {
         final stripeKey = AppConstants.stripePublishableKey;
         if (stripeKey.isNotEmpty) {
           Stripe.publishableKey = stripeKey;
-          Stripe.merchantIdentifier = AppConstants.stripeMerchantId;
-          Stripe.instance.applySettings().catchError((_) {});
+          // Only set a merchant id when one is configured (Apple Pay). An
+          // unregistered id makes applySettings() throw on iOS and breaks the
+          // card sheet, so leave it unset when empty.
+          if (AppConstants.stripeMerchantId.isNotEmpty) {
+            Stripe.merchantIdentifier = AppConstants.stripeMerchantId;
+          }
+          Stripe.instance.applySettings().catchError((e) {
+            AppLogger.error('[Stripe] applySettings failed: $e');
+          });
         }
       }
       AppLogger.info(
@@ -1732,6 +1744,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                   child: AdminSurgeScreen(),
                 ),
               );
+            case '/admin-tithes':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminTithesScreen(),
+                ),
+              );
             case '/admin-banners':
               return MaterialPageRoute(
                 builder: (context) => const RoleGuard(
@@ -2104,6 +2123,34 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 builder: (_) => const RoleGuard(
                   allowedRoles: ['user', 'customer'],
                   child: GasLandingScreen(),
+                ),
+              );
+            case '/pharmacy':
+              return MaterialPageRoute(
+                builder: (_) => const RoleGuard(
+                  allowedRoles: ['user', 'customer'],
+                  child: PharmacyLandingScreen(),
+                ),
+              );
+            case '/pharmacy-dashboard':
+              return MaterialPageRoute(
+                builder: (_) => const RoleGuard(
+                  allowedRoles: ['restaurant', 'admin'],
+                  child: PharmacyDashboardScreen(),
+                ),
+              );
+            case '/pharmacy-driver':
+              return MaterialPageRoute(
+                builder: (_) => const RoleGuard(
+                  allowedRoles: ['driver'],
+                  child: PharmacyDriverScreen(),
+                ),
+              );
+            case '/pharmacy-admin':
+              return MaterialPageRoute(
+                builder: (_) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: PharmacyAdminScreen(),
                 ),
               );
             case '/gas-supplier-dashboard':

@@ -32,7 +32,12 @@ class DeliveryRegion {
     this.polygon,
     this.taxEnabled = false,
     this.taxRate,
+    this.isExclusion = false,
   });
+
+  /// A "no-delivery" spot: when true, addresses inside this region cannot be
+  /// delivered to, even if they also fall within a coverage region.
+  final bool isExclusion;
 
   bool get hasPolygon => polygon != null && polygon!.length >= 3;
 
@@ -63,6 +68,7 @@ class DeliveryRegion {
       polygon: polygon,
       taxEnabled: json['tax_enabled'] as bool? ?? false,
       taxRate: (json['tax_rate'] as num?)?.toDouble(),
+      isExclusion: json['is_exclusion'] as bool? ?? false,
     );
   }
 
@@ -73,6 +79,7 @@ class DeliveryRegion {
     'radius_km': radiusKm,
     'is_active': isActive,
     'tax_enabled': taxEnabled,
+    'is_exclusion': isExclusion,
     if (taxRate != null) 'tax_rate': taxRate,
     if (polygon != null)
       'polygon': polygon!

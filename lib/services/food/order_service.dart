@@ -238,8 +238,24 @@ class OrderService {
             throw Exception('Something went wrong. Please try again.');
           }
         } else {
-          AppLogger.error('Not a JWT error, rethrowing: $fe');
-          rethrow;
+          // Surface the edge function's REAL error message (e.g. "These items
+          // are no longer available. Please review your cart.") instead of
+          // rethrowing the raw FunctionException, which friendlyError can't
+          // unwrap and so turns into a useless generic "Something went wrong".
+          AppLogger.error('Not a JWT error, surfacing message: $fe');
+          String extracted = '';
+          final d = fe.details;
+          if (d is Map) {
+            extracted = (d['error'] ?? d['message'])?.toString() ?? '';
+          } else if (d != null) {
+            try {
+              final m = jsonDecode(d.toString());
+              if (m is Map) extracted = (m['error'] ?? m['message'])?.toString() ?? '';
+            } catch (_) {/* not JSON */}
+          }
+          throw Exception(
+            extracted.isNotEmpty ? extracted : 'Failed to place order (${fe.status}).',
+          );
         }
       }
 

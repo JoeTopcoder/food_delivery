@@ -226,6 +226,11 @@ final adminOverviewStatsProvider =
     from = jamMidnightUtc.subtract(const Duration(days: 6));
   } else if (period == '30d') {
     from = jamMidnightUtc.subtract(const Duration(days: 29));
+  } else if (period == 'quarter') {
+    // Current calendar quarter (every 3 months: Jan–Mar, Apr–Jun, …), used by
+    // the Tithes screen to take 10% of the quarter's platform revenue.
+    final qStartMonth = ((jamNow.month - 1) ~/ 3) * 3 + 1;
+    from = DateTime.utc(jamNow.year, qStartMonth, 1, 5);
   } // else 'all' → no lower bound
 
   Future<T> guarded<T>(Future<T> f, T fallback) =>

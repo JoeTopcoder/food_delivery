@@ -1064,21 +1064,42 @@ class _RestaurantDetailScreenState
                         ),
                       );
                     }
-                    // Group items by category
+                    // Group items by category. Hide items not offered today
+                    // (per-day menus, e.g. daily soups/specials).
                     final grouped = <String, List<MenuItem>>{};
                     for (final item in menuItems) {
+                      if (!item.isAvailableToday) continue;
                       grouped.putIfAbsent(item.category, () => []).add(item);
                     }
                     // Order sections so the main menu (food dishes) always shows
                     // first; push Soup, Sides and Beverages to the end. Stable
                     // within each group so the original order is otherwise kept.
+                    // Read the lead category from fresh data when available —
+                    // the passed-in restaurant can be a stale cached copy whose
+                    // featured_category predates an admin change.
+                    final freshRestaurant =
+                        ref.watch(restaurantByIdProvider(widget.restaurant.id))
+                            .valueOrNull;
+                    final featured = (freshRestaurant ?? widget.restaurant)
+                        .featuredCategory
+                        ?.trim()
+                        .toLowerCase();
                     int sectionRank(String c) {
                       final l = c.toLowerCase();
-                      if (l.contains('lunch')) return -1; // lunch menu always first
+                      // The restaurant's chosen lead category wins outright.
+                      if (featured != null &&
+                          featured.isNotEmpty &&
+                          l == featured) {
+                        return -3;
+                      }
+                      // Main menu (Mains / Main Course / Main Dishes / Main
+                      // Entrees …) shows first otherwise.
+                      if (l.contains('main')) return -2;
+                      if (l.contains('lunch')) return -1;
                       if (l.contains('beverage') || l.contains('drink')) return 3;
                       if (l.contains('side')) return 2;
                       if (l.contains('soup')) return 1;
-                      return 0; // main menu
+                      return 0; // other food dishes
                     }
 
                     final categories = grouped.keys.toList();

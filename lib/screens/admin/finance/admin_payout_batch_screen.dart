@@ -576,6 +576,17 @@ class _AdminPayoutBatchScreenState
   }
 }
 
+/// The two parts of a driver's payout: delivery earnings per order, and the
+/// restaurant-cost cash they fronted (negative float) being repaid per order.
+class _PayoutBreakdown {
+  final List<Map<String, dynamic>> orders;
+  final List<Map<String, dynamic>> reimbursements;
+  const _PayoutBreakdown({
+    this.orders = const [],
+    this.reimbursements = const [],
+  });
+}
+
 // ── Driver payout orders detail sheet ──────────────────────────────────────
 /// Shows the orders that make up a driver's current payout and the amount the
 /// driver earns on each (base + tip + boost = total), via admin_driver_payout_orders.
@@ -597,7 +608,7 @@ class _DriverPayoutOrdersSheet extends StatefulWidget {
 
 class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
   static final _sym = AppConstants.currencySymbol;
-  late Future<List<Map<String, dynamic>>> _future;
+  late Future<_PayoutBreakdown> _future;
 
   @override
   void initState() {
@@ -605,12 +616,21 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
     _future = _load();
   }
 
-  Future<List<Map<String, dynamic>>> _load() async {
-    final res = await SupabaseConfig.client.rpc(
-      'admin_driver_payout_orders',
-      params: {'p_driver_id': widget.driverId},
+  Future<_PayoutBreakdown> _load() async {
+    final results = await Future.wait([
+      SupabaseConfig.client.rpc(
+        'admin_driver_payout_orders',
+        params: {'p_driver_id': widget.driverId},
+      ),
+      SupabaseConfig.client.rpc(
+        'admin_driver_reimbursement_orders',
+        params: {'p_driver_id': widget.driverId},
+      ),
+    ]);
+    return _PayoutBreakdown(
+      orders: List<Map<String, dynamic>>.from(results[0] as List),
+      reimbursements: List<Map<String, dynamic>>.from(results[1] as List),
     );
-    return List<Map<String, dynamic>>.from(res as List);
   }
 
   String _money(dynamic v) =>
@@ -656,7 +676,7 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
             Text('Orders this payout covers, and the driver pay per order',
                 style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             const SizedBox(height: 12),
-            FutureBuilder<List<Map<String, dynamic>>>(
+            FutureBuilder<_PayoutBreakdown>(
               future: _future,
               builder: (context, snap) {
                 if (snap.connectionState != ConnectionState.done) {
@@ -672,8 +692,10 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
                         style: const TextStyle(color: Color(0xFFEF4444))),
                   );
                 }
-                final rows = snap.data ?? const [];
-                if (rows.isEmpty) {
+                final data = snap.data ?? const _PayoutBreakdown();
+                final rows = data.orders;
+                final reimb = data.reimbursements;
+                if (rows.isEmpty && reimb.isEmpty) {
                   return Padding(
                     padding: const EdgeInsets.all(16),
                     child: Text('No delivery orders for this period.',
@@ -682,27 +704,32 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
                 }
                 final ordersTotal = rows.fold<double>(
                     0, (s, r) => s + ((r['total_payout'] as num?)?.toDouble() ?? 0));
-                // Residual = what we pay minus what the orders account for. Comes
-                // from ledger earnings/adjustments with no order row behind them
-                // (e.g. pre-log balance). Shown so the breakdown sums to the payout.
-                final residual = widget.payableAmount - ordersTotal;
+                final reimbTotal = reimb.fold<double>(
+                    0, (s, r) => s + ((r['amount'] as num?)?.toDouble() ?? 0));
+                // Residual = what we pay minus what the orders + itemised
+                // reimbursements account for. Any leftover is a ledger
+                // adjustment with no order row behind it. Shown so the
+                // breakdown always sums to the payout.
+                final residual =
+                    widget.payableAmount - ordersTotal - reimbTotal;
                 final showResidual = residual.abs() > 0.005;
-                final grandTotal =
-                    showResidual ? widget.payableAmount : ordersTotal;
+                final lines = rows.length +
+                    reimb.length +
+                    (showResidual ? 1 : 0);
                 return Flexible(
                   child: ListView(
                     shrinkWrap: true,
                     children: [
                       for (final r in rows) _orderTile(context, r),
+                      for (final r in reimb) _reimbursementTile(context, r),
                       if (showResidual) _residualTile(context, residual),
                       const Divider(height: 20),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text('${rows.length} orders'
-                              '${showResidual ? ' + adjustment' : ''}',
+                          Text('$lines line${lines == 1 ? '' : 's'}',
                               style: const TextStyle(fontWeight: FontWeight.w700)),
-                          Text(_money(grandTotal),
+                          Text(_money(widget.payableAmount),
                               style: const TextStyle(
                                   fontWeight: FontWeight.w800,
                                   color: Color(0xFF6366F1))),
@@ -719,6 +746,51 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
     );
   }
 
+  /// One order's worth of restaurant-cost cash the driver fronted and is being
+  /// repaid for (makes up the driver's negative float / reimbursement).
+  Widget _reimbursementTile(BuildContext context, Map<String, dynamic> r) {
+    final scheme = Theme.of(context).colorScheme;
+    final orderId = (r['order_id'] ?? '').toString();
+    final label = orderId.isNotEmpty
+        ? 'Order #${orderId.substring(0, orderId.length >= 8 ? 8 : orderId.length).toUpperCase()}'
+        : (r['receipt_number'] ?? 'Reimbursement').toString();
+    final amount = (r['amount'] as num?)?.toDouble() ?? 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.undo_rounded, size: 15, color: Color(0xFF059669)),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$label · reimbursement',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13)),
+                const SizedBox(height: 2),
+                Text(_date(r['paid_at']),
+                    style: TextStyle(
+                        fontSize: 11.5, color: scheme.onSurfaceVariant)),
+                const SizedBox(height: 2),
+                Text('Cash the driver paid the restaurant (repaid to driver)',
+                    style: TextStyle(
+                        fontSize: 11, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(_money(amount),
+              style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                  color: Color(0xFF059669))),
+        ],
+      ),
+    );
+  }
+
   Widget _residualTile(BuildContext context, double residual) {
     final scheme = Theme.of(context).colorScheme;
     final negative = residual < 0;
@@ -731,12 +803,12 @@ class _DriverPayoutOrdersSheetState extends State<_DriverPayoutOrdersSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Prior balance / adjustment',
+                const Text('Reimbursement',
                     style: TextStyle(
                         fontWeight: FontWeight.w700, fontSize: 13)),
                 const SizedBox(height: 2),
                 Text(
-                  'Owed earnings not tied to a recent order',
+                  'Cash the driver fronted to the restaurant (repaid to driver)',
                   style:
                       TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
                 ),

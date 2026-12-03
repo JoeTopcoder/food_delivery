@@ -62,6 +62,11 @@ class Restaurant {
   @JsonKey(includeToJson: false)
   final String? chainName;
 
+  /// Menu category the restaurant wants shown FIRST on its page (e.g. "Mains").
+  /// Null → fall back to the default section ordering.
+  @JsonKey(includeToJson: false)
+  final String? featuredCategory;
+
   /// The single name/group a customer should see: the chain/brand if set, else
   /// the restaurant's own name.
   String get displayBrand =>
@@ -123,6 +128,7 @@ class Restaurant {
     this.brand,
     this.chainId,
     this.chainName,
+    this.featuredCategory,
   });
 
   // The generated .g.dart doesn't know about brand/chain (added without a
@@ -132,6 +138,7 @@ class Restaurant {
         brand: json['brand'] as String?,
         chainId: json['chain_id'] as String?,
         chainName: json['chain_name'] as String?,
+        featuredCategory: json['featured_category'] as String?,
       );
   Map<String, dynamic> toJson() => _$RestaurantToJson(this);
 
@@ -180,6 +187,7 @@ class Restaurant {
     String? brand,
     String? chainId,
     String? chainName,
+    String? featuredCategory,
   }) {
     return Restaurant(
       id: id ?? this.id,
@@ -229,6 +237,7 @@ class Restaurant {
       brand: brand ?? this.brand,
       chainId: chainId ?? this.chainId,
       chainName: chainName ?? this.chainName,
+      featuredCategory: featuredCategory ?? this.featuredCategory,
     );
   }
 

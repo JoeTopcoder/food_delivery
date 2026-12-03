@@ -291,7 +291,7 @@ class _SplashScreenState extends State<SplashScreen>
                         Opacity(
                           opacity: _titleOpacity.value,
                           child: Text(
-                            'Quick to Order. Fast to Deliver.',
+                            'Convenience at Your Fingertips.',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w500,

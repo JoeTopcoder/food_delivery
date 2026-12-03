@@ -185,8 +185,8 @@ async function sendEmail(
   to: string,
   subject: string,
   html: string,
-): Promise<boolean> {
-  if (!RESEND_API_KEY) return false;
+): Promise<{ ok: boolean; error?: string }> {
+  if (!RESEND_API_KEY) return { ok: false, error: "RESEND_API_KEY not configured" };
   try {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -196,9 +196,17 @@ async function sendEmail(
       },
       body: JSON.stringify({ from: FROM_EMAIL, to, subject, html }),
     });
-    return r.ok;
-  } catch {
-    return false;
+    if (r.ok) return { ok: true };
+    // Surface Resend's rejection (e.g. unverified From-domain) instead of
+    // silently counting it as 0 sent.
+    let detail = "";
+    try { detail = JSON.stringify(await r.json()); }
+    catch { detail = await r.text().catch(() => ""); }
+    const msg = `Resend ${r.status} (from=${FROM_EMAIL}): ${detail}`;
+    console.error("[broadcast] email send failed:", msg);
+    return { ok: false, error: msg };
+  } catch (e) {
+    return { ok: false, error: String(e) };
   }
 }
 
@@ -366,7 +374,10 @@ export async function handle(req: Request): Promise<Response> {
       for (const p of profiles ?? []) {
         const e = (p as { email?: string | null }).email;
         if (!e) continue;
-        if (await sendEmail(e, subject, html)) emailSent++;
+        const res = await sendEmail(e, subject, html);
+        if (res.ok) emailSent++;
+        else if (res.error && !errors.some((x) => x.startsWith("email:")))
+          errors.push(`email: ${res.error}`);
       }
     }
   }

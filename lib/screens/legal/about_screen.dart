@@ -48,7 +48,7 @@ class AboutScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Quick to Order. Fast to Deliver.',
+                  'Convenience at Your Fingertips.',
                   style: TextStyle(
                     fontSize: 14,
                     fontStyle: FontStyle.italic,

@@ -49,6 +49,13 @@ class AdminOverviewScreen extends ConsumerWidget {
     final activeStores = (s['active_stores'] ?? 0).toString();
     final loading = stats.isLoading;
 
+    // Tithes = 10% of this quarter's platform revenue (refreshes daily).
+    final quarterStats =
+        ref.watch(adminOverviewStatsProvider('quarter')).valueOrNull ??
+            const {};
+    final quarterRev = ((quarterStats['platform_revenue'] ?? 0) as num).toDouble();
+    final tithesDue = quarterRev > 0 ? quarterRev * 0.10 : 0.0;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF4F5F7),
       body: SafeArea(
@@ -128,7 +135,7 @@ class AdminOverviewScreen extends ConsumerWidget {
               Row(children: [
                 Expanded(child: _kpi('Active stores', activeStores, Icons.storefront_rounded, const Color(0xFF7C3AED), loading, () => Navigator.pushNamed(context, '/admin-restaurants'))),
                 const SizedBox(width: 12),
-                const Expanded(child: SizedBox()),
+                Expanded(child: _kpi('Tithes (10%)', '${AppConstants.currencyCode} ${_fmt(tithesDue)}', Icons.volunteer_activism_rounded, const Color(0xFFDB2777), loading, () => Navigator.pushNamed(context, '/admin-tithes'))),
               ]),
               const SizedBox(height: 16),
 

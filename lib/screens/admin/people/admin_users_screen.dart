@@ -35,6 +35,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     ref.invalidate(allUsersProvider);
     ref.invalidate(usersByRoleProvider);
     ref.invalidate(userSearchProvider);
+    ref.invalidate(userStatisticsProvider);
   }
 
   void _showUserDetails(user_models.User user) {
@@ -106,6 +107,24 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
         : _selectedRole == 'all'
         ? ref.watch(allUsersProvider((0, 100)))
         : ref.watch(usersByRoleProvider(_selectedRole));
+
+    // Per-role counts for the filter chips (e.g. "Customers (1,204)").
+    final stats = ref.watch(userStatisticsProvider).valueOrNull;
+    final roleCounts = <String, int?>{
+      'all': stats?['total_users'] as int?,
+      'user': stats?['customers'] as int?,
+      'restaurant': stats?['restaurants'] as int?,
+      'driver': stats?['drivers'] as int?,
+    };
+    String fmtCount(int n) {
+      final s = n.toString();
+      final b = StringBuffer();
+      for (var i = 0; i < s.length; i++) {
+        if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+        b.write(s[i]);
+      }
+      return b.toString();
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -191,11 +210,15 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                         role,
                       ) {
                         final selected = _selectedRole == role;
-                        final label = role == 'all'
+                        final baseLabel = role == 'all'
                             ? 'All'
                             : role == 'user'
                             ? 'Customers'
                             : '${role[0].toUpperCase()}${role.substring(1)}s';
+                        final count = roleCounts[role];
+                        final label = count == null
+                            ? baseLabel
+                            : '$baseLabel (${fmtCount(count)})';
                         return Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: FilterChip(
@@ -251,6 +274,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                     );
                   }
 
+                  final addressMap =
+                      ref.watch(userDefaultAddressesProvider).valueOrNull ??
+                          const <String, String>{};
                   return ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     itemCount: users.length,
@@ -258,6 +284,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                       final user = users[index];
                       return _UserCard(
                         user: user,
+                        address: user.address?.trim().isNotEmpty == true
+                            ? user.address
+                            : addressMap[user.id],
                         onDetails: () => _showUserDetails(user),
                         onBanToggle: () => _toggleBan(user),
                         onWalletAdjust: () => AdminWalletAdjustSheet.show(
@@ -291,12 +320,14 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
 
 class _UserCard extends StatelessWidget {
   final user_models.User user;
+  final String? address;
   final VoidCallback onDetails;
   final VoidCallback onBanToggle;
   final VoidCallback onWalletAdjust;
 
   const _UserCard({
     required this.user,
+    this.address,
     required this.onDetails,
     required this.onBanToggle,
     required this.onWalletAdjust,
@@ -416,6 +447,32 @@ class _UserCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if ((address ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 1),
+                            child: Icon(Icons.location_on_outlined,
+                                size: 12, color: Color(0xFF9CA3AF)),
+                          ),
+                          const SizedBox(width: 3),
+                          Expanded(
+                            child: Text(
+                              address!.trim(),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color:
+                                    Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     Row(
                       children: [
@@ -747,9 +804,17 @@ class _UserDetailsSheet extends ConsumerWidget {
                     size: 14, color: Color(0xFF9CA3AF))),
           ),
 
+          const SizedBox(height: 12),
+          // Saved delivery addresses (full text + navigate-to-maps).
+          _CustomerAddresses(userId: user.id),
+
           const SizedBox(height: 8),
           // Wallet balance + order history summary
           _CustomerActivity(userId: user.id),
+
+          const SizedBox(height: 12),
+          // What the customer currently has in their cart (even if not ordered).
+          _CustomerCart(userId: user.id),
 
           const SizedBox(height: 12),
           // Cards on file + card top-up/charge history (successful + failed)
@@ -964,6 +1029,227 @@ class _UserDetailsSheet extends ConsumerWidget {
 }
 
 // ─── Customer activity (wallet balance + order summary) ──────────────────────
+
+/// The customer's current cart (server-synced), shown in the admin detail sheet.
+class _CustomerCart extends ConsumerWidget {
+  final String userId;
+  const _CustomerCart({required this.userId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cartAsync = ref.watch(customerCartProvider(userId));
+    return cartAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (cart) {
+        final items = (cart?['items'] as List?) ?? const [];
+        final count = (cart?['item_count'] as num?)?.toInt() ?? 0;
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(12),
+            border:
+                Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.shopping_cart_outlined,
+                      size: 16, color: Color(0xFFFF5A1F)),
+                  const SizedBox(width: 6),
+                  const Text('Current Cart',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  const Spacer(),
+                  if (count > 0)
+                    Text('$count item${count == 1 ? "" : "s"}',
+                        style:
+                            TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (items.isEmpty)
+                Text('Cart is empty',
+                    style:
+                        TextStyle(fontSize: 12.5, color: Colors.grey.shade600))
+              else
+                ...items.map((raw) {
+                  final m = raw as Map;
+                  final mi = m['menuItem'] as Map?;
+                  final name = (mi?['name'] ?? 'Item').toString();
+                  final qty = (m['quantity'] as num?)?.toInt() ?? 1;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        Text('$qty×  ',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        Expanded(
+                          child: Text(name,
+                              style: const TextStyle(fontSize: 12.5),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Admin view of a customer's saved delivery addresses, each with a button that
+/// opens it in the phone's maps app (coordinates when available, else the text).
+class _CustomerAddresses extends ConsumerWidget {
+  final String userId;
+  const _CustomerAddresses({required this.userId});
+
+  Future<void> _openInMaps(
+      BuildContext context, Map<String, dynamic> a) async {
+    final lat = (a['latitude'] as num?)?.toDouble();
+    final lng = (a['longitude'] as num?)?.toDouble();
+    final addr = (a['address'] as String?)?.trim() ?? '';
+    final dest = (lat != null && lng != null && !(lat == 0 && lng == 0))
+        ? '$lat,$lng'
+        : Uri.encodeComponent(addr);
+    if (dest.isEmpty) return;
+    final uri = Uri.parse(
+        'https://www.google.com/maps/search/?api=1&query=$dest');
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && context.mounted) {
+        AppSnackbar.error(context, 'Could not open maps');
+      }
+    } catch (_) {
+      if (context.mounted) AppSnackbar.error(context, 'Could not open maps');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final addrAsync = ref.watch(customerAddressesProvider(userId));
+    return addrAsync.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (addresses) {
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(12),
+            border:
+                Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.location_on_outlined,
+                      size: 16, color: Color(0xFF2563EB)),
+                  const SizedBox(width: 6),
+                  const Text('Saved Addresses',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  const Spacer(),
+                  if (addresses.isNotEmpty)
+                    Text('${addresses.length}',
+                        style:
+                            TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (addresses.isEmpty)
+                Text('No saved address',
+                    style:
+                        TextStyle(fontSize: 12.5, color: Colors.grey.shade600))
+              else
+                ...addresses.map((a) {
+                  final label = (a['label'] as String?)?.trim() ?? '';
+                  final addr = (a['address'] as String?)?.trim() ?? '';
+                  final isDefault = a['is_default'] == true;
+                  final hasCoords = (a['latitude'] as num?) != null &&
+                      (a['longitude'] as num?) != null;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (label.isNotEmpty || isDefault)
+                                Row(
+                                  children: [
+                                    if (label.isNotEmpty)
+                                      Text(label,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 12.5)),
+                                    if (isDefault) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF2563EB)
+                                              .withValues(alpha: 0.12),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: const Text('Default',
+                                            style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color: Color(0xFF2563EB))),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              Text(
+                                addr.isEmpty ? '(no address text)' : addr,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          tooltip: hasCoords
+                              ? 'Open in maps'
+                              : 'Search address in maps',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                              minWidth: 36, minHeight: 36),
+                          icon: const Icon(Icons.directions_rounded,
+                              size: 20, color: Color(0xFF2563EB)),
+                          onPressed: (addr.isEmpty && !hasCoords)
+                              ? null
+                              : () => _openInMaps(context, a),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
 
 class _CustomerActivity extends ConsumerWidget {
   final String userId;

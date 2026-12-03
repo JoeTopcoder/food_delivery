@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/app_theme.dart';
 import '../../utils/context_extensions.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +25,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _referralController = TextEditingController();
   bool _obscurePassword = true;
   bool _obscureConfirm = true;
 
@@ -34,6 +36,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _referralController.dispose();
     super.dispose();
   }
 
@@ -49,6 +52,16 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             role: widget.role,
             phone: _phoneController.text.trim(),
           );
+      // Stash any referral code so it is attributed to this account the moment
+      // a session exists (handles both the immediate-session and the
+      // email-confirmation-pending signup paths). Applied in AuthNotifier.
+      final refCode = _referralController.text.trim();
+      if (refCode.isNotEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('pending_referral_code', refCode.toUpperCase());
+        } catch (_) {}
+      }
       if (!mounted) return;
       final authState = ref.read(authNotifierProvider);
       if (authState.emailConfirmationPending) {
@@ -306,6 +319,28 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                         return null;
                       },
                     ),
+
+                    // Referral code (optional) — customer signups only.
+                    if (widget.role == 'customer') ...[
+                      const SizedBox(height: 14),
+                      _buildField(
+                        controller: _referralController,
+                        label: 'Referral code (optional)',
+                        icon: Icons.card_giftcard_outlined,
+                        textCapitalization: TextCapitalization.characters,
+                      ),
+                      const SizedBox(height: 6),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          'Have a friend’s code? Enter it and they earn a reward when you join HotBite+.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 28),
 
                     // Sign Up button
@@ -392,12 +427,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     bool obscureText = false,
     Widget? suffixIcon,
     String? Function(String?)? validator,
+    TextCapitalization textCapitalization = TextCapitalization.none,
   }) {
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
       obscureText: obscureText,
       validator: validator,
+      textCapitalization: textCapitalization,
       style: const TextStyle(fontSize: 15),
       decoration: InputDecoration(
         labelText: label,

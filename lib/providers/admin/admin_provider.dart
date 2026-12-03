@@ -29,6 +29,54 @@ final allUsersProvider =
       return adminService.getAllUsers(offset: offset, limit: limit);
     });
 
+/// Each user's address for the admin list: their default saved address (falling
+/// back to the newest). One query, reduced to one address per user_id.
+final userDefaultAddressesProvider =
+    riverpod_pkg.FutureProvider.autoDispose<Map<String, String>>((ref) async {
+  final rows = await SupabaseConfig.client
+      .from('user_addresses')
+      .select('user_id, address, is_default, created_at')
+      .order('is_default', ascending: false)
+      .order('created_at', ascending: false);
+  final map = <String, String>{};
+  for (final r in (rows as List)) {
+    final uid = r['user_id'] as String?;
+    final addr = (r['address'] as String?)?.trim();
+    if (uid == null || addr == null || addr.isEmpty) continue;
+    // First row per user wins (default first, then newest).
+    map.putIfAbsent(uid, () => addr);
+  }
+  return map;
+});
+
+/// A customer's saved addresses, for the admin user-details view — default
+/// first, then newest. Each row carries the full address text plus coordinates
+/// (when the customer geocoded it) so admin can navigate to it on a map.
+final customerAddressesProvider = riverpod_pkg.FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, userId) async {
+  final rows = await SupabaseConfig.client
+      .from('user_addresses')
+      .select('label, address, latitude, longitude, is_default, created_at')
+      .eq('user_id', userId)
+      .order('is_default', ascending: false)
+      .order('created_at', ascending: false);
+  return (rows as List)
+      .map((r) => Map<String, dynamic>.from(r as Map))
+      .toList();
+});
+
+/// A customer's current (server-synced) cart, for the admin user view. Null when
+/// the customer has nothing in their cart.
+final customerCartProvider = riverpod_pkg.FutureProvider.autoDispose
+    .family<Map<String, dynamic>?, String>((ref, userId) async {
+  final res = await SupabaseConfig.client
+      .from('customer_carts')
+      .select('items, item_count, restaurant_id, updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+  return res == null ? null : Map<String, dynamic>.from(res);
+});
+
 /// Users search provider
 final userSearchProvider =
     riverpod_pkg.FutureProvider.autoDispose.family<List<user_models.User>, String>((

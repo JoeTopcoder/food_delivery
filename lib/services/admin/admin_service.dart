@@ -613,6 +613,28 @@ class AdminService {
     }
   }
 
+  /// Admin forces a driver ONLINE / offline (on-duty). Unlike a driver's own
+  /// app toggle, an admin-forced online driver is exempt from the heartbeat
+  /// staleness reconcile (`online_forced_by_admin`), so they STAY online until
+  /// an admin turns them off — they don't need their app actively pinging.
+  Future<void> setDriverOnline(String driverId, bool online) async {
+    try {
+      AppLogger.info('setDriverOnline: $driverId -> $online');
+      await _supabaseClient.from(AppConstants.tableDrivers).update({
+        'is_online': online,
+        'is_available': online,
+        'online_forced_by_admin': online,
+        if (online) 'last_seen': DateTime.now().toUtc().toIso8601String(),
+        if (online) 'receiving_paused_until': null,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', driverId);
+      AppLogger.info('Driver online state updated');
+    } catch (e) {
+      AppLogger.error('Error setting driver online: $e');
+      rethrow;
+    }
+  }
+
   /// Admin on/off switch for a driver receiving orders.
   ///
   /// Pass [pausedUntil] = null to turn the driver back ON (they receive orders
@@ -628,8 +650,19 @@ class AdminService {
       AppLogger.info(
         'setDriverReceivingPause: $driverId until=${pausedUntil?.toIso8601String() ?? 'ON'}',
       );
+      // A pause in the future takes the driver OFFLINE (is_online/is_available
+      // = false) so they stop appearing available and the driver app flips to
+      // off-duty via realtime; turning back ON brings them online again.
+      final nowUtc = DateTime.now().toUtc();
+      final isPausing = pausedUntil != null && pausedUntil.isAfter(nowUtc);
       await _supabaseClient.from(AppConstants.tableDrivers).update({
         'receiving_paused_until': pausedUntil?.toUtc().toIso8601String(),
+        'is_online': !isPausing,
+        'is_available': !isPausing,
+        // Admin action governs the online state directly; exempt from the
+        // heartbeat reconcile while ON, clear the force while paused.
+        'online_forced_by_admin': !isPausing,
+        if (!isPausing) 'last_seen': nowUtc.toIso8601String(),
         'updated_at': DateTime.now().toIso8601String(),
       }).eq('id', driverId);
       AppLogger.info('Driver receiving pause updated');

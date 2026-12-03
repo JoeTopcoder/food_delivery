@@ -30,13 +30,27 @@ class _AdminAnalyticsScreenState extends ConsumerState<AdminAnalyticsScreen> {
   @override
   void initState() {
     super.initState();
-    _pollTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
+    // Live data: recompute today's metrics on open and every 15s, so the charts
+    // (DAU trend / top restaurants, which read the daily_metrics aggregate) are
+    // up to date rather than stale until a manual refresh.
+    _pollRefresh();
+    _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) => _pollRefresh());
   }
 
   @override
   void dispose() {
     _pollTimer?.cancel();
     super.dispose();
+  }
+
+  /// Recompute today's server-side metrics (best-effort), then re-read.
+  Future<void> _pollRefresh() async {
+    try {
+      await ref.read(analyticsServiceProvider).refreshMetrics();
+    } catch (_) {
+      /* best-effort — still re-read the live data below */
+    }
+    if (mounted) await _refresh();
   }
 
   Future<void> _refresh() async {
