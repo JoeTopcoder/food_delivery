@@ -2036,13 +2036,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                         '${AppConstants.currencySymbol}'
                                         '${grandTotal.toStringAsFixed(2)}';
                                     if (_selectedPayment == 'stripe') {
-                                      final rate = ref
-                                              .watch(usdJmdRateProvider)
-                                              .valueOrNull ??
-                                          160.0;
-                                      final usd =
-                                          (grandTotal / rate).toStringAsFixed(2);
-                                      return 'Pay Now \u2014 \$$usd';
+                                      // Show the amount in JMD on the button
+                                      // (the figure the customer is charged in
+                                      // our currency); Stripe's own sheet still
+                                      // shows the processor currency.
+                                      return 'Pay Now \u2014 $amt';
                                     }
                                     return '${isPickup ? "Place Pickup Order" : "Place Order"} \u2014 $amt';
                                   }(),
