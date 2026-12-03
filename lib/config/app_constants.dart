@@ -32,7 +32,15 @@
   static bool get stripeIsTestMode =>
       stripePublishableKey.startsWith('pk_test');
   static const String stripePaymentFunction = 'stripe/payment';
-  static const String stripeMerchantId = 'merchant.com.quickdash.app';
+  // Apple Pay merchant identifier. MUST be empty unless the iOS app has the
+  // Apple Pay capability + this merchant id registered in the Apple Developer
+  // account. Setting an UNREGISTERED id makes Stripe.applySettings() throw on
+  // iOS, which left Stripe uninitialised and silently broke the card payment
+  // sheet (it never presented on Pay Now) — Android ignores this value, so only
+  // iOS was affected. Empty = Apple Pay off; card payments work normally.
+  // To enable Apple Pay later: add the capability/entitlement, register the id,
+  // then set it back here.
+  static const String stripeMerchantId = '';
 
   // Stripe-only: Legacy Lunipay and WiPay configurations removed
 
@@ -289,7 +297,7 @@
   static double cashFeePercent = 0;
   static double bankTransferFeePercent = 0;
   static double cardVerificationChargeMin = 0;
-  static double cardVerificationChargeMax = 3;
+  static double cardVerificationChargeMax = 500;
 
   // Ride promotional banners
   static bool ridePromoFirstRideEnabled = true;

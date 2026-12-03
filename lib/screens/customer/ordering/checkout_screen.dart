@@ -3,6 +3,7 @@
 import '../../../utils/est_datetime.dart';
 import 'dart:async' show unawaited;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_stripe/flutter_stripe.dart' show StripeException;
 import 'package:intl/intl.dart';
@@ -1070,8 +1071,40 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                               final verifiedCards = savedCards
                                   .where((c) => c.isVerified)
                                   .toList();
+                              // Cards just added here are PENDING — let the
+                              // customer verify them inline (enter the charge
+                              // amount) without leaving checkout.
+                              final pendingCards = savedCards
+                                  .where((c) => c.isPending && !c.isExpired)
+                                  .toList();
+                              final pendingSection = pendingCards.isEmpty
+                                  ? const SizedBox.shrink()
+                                  : Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const SizedBox(height: 8),
+                                        ...pendingCards.map(
+                                          (card) => _CheckoutPendingCardTile(
+                                            card: card,
+                                            onVerified: () {
+                                              if (currentUserId != null) {
+                                                ref.invalidate(
+                                                  savedCardsProvider(
+                                                      currentUserId),
+                                                );
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    );
                               if (verifiedCards.isEmpty) {
-                                return Container(
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
                                   width: double.infinity,
                                   padding: EdgeInsets.all(
                                     Responsive.cardPadding(context),
@@ -1151,6 +1184,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                       ),
                                     ],
                                   ),
+                                    ),
+                                    pendingSection,
+                                  ],
                                 );
                               }
                               return Column(
@@ -1223,6 +1259,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                       ),
                                     ),
                                   ),
+                                  pendingSection,
                                 ],
                               );
                             },
@@ -2315,6 +2352,44 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
           )
           .toList();
 
+      // ── Availability guard — BEFORE taking any payment ─────────────────────
+      // Verify every cart item is still available now. This runs before the
+      // card is charged (card is charged client-side below), so a customer is
+      // never charged for an order place-order would then reject — e.g. items
+      // added to the cart before a menu was updated/replaced.
+      try {
+        final ids = cart.map((c) => c.menuItem.id).toList();
+        if (ids.isNotEmpty) {
+          final rows = await SupabaseConfig.client
+              .from('menus')
+              .select('id, is_available')
+              .inFilter('id', ids);
+          final avail = <String, bool>{
+            for (final r in (rows as List))
+              (r as Map)['id'] as String: r['is_available'] == true,
+          };
+          final gone = cart
+              .where((c) => avail[c.menuItem.id] != true)
+              .map((c) => c.menuItem.name)
+              .toSet()
+              .toList();
+          if (gone.isNotEmpty) {
+            if (mounted) {
+              setState(() => _placingOrder = false);
+              AppSnackbar.error(
+                context,
+                'These items are no longer available: ${gone.join(", ")}. '
+                'Please remove them from your cart and try again.',
+              );
+            }
+            return;
+          }
+        }
+      } catch (_) {
+        // Non-fatal: if the check itself fails, fall through to the server's
+        // own validation (which still protects against charging incorrectly).
+      }
+
       // Check if order came from a featured ad
       final activeAd = ref.read(activeAdForOrderProvider);
       final isFromAd =
@@ -2942,6 +3017,143 @@ class _PaymentTile extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Inline verification for a card the customer just added on checkout: they
+/// enter the small charge amount (0–500 JMD) and the card becomes usable here
+/// without having to leave for the Wallet screen.
+class _CheckoutPendingCardTile extends ConsumerStatefulWidget {
+  final SavedCard card;
+  final VoidCallback onVerified;
+  const _CheckoutPendingCardTile({required this.card, required this.onVerified});
+
+  @override
+  ConsumerState<_CheckoutPendingCardTile> createState() =>
+      _CheckoutPendingCardTileState();
+}
+
+class _CheckoutPendingCardTileState
+    extends ConsumerState<_CheckoutPendingCardTile> {
+  final _amountCtrl = TextEditingController();
+  bool _verifying = false;
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verify() async {
+    final amount = double.tryParse(_amountCtrl.text.trim());
+    if (amount == null || amount <= 0) {
+      AppSnackbar.error(context, 'Enter the exact amount that was charged');
+      return;
+    }
+    setState(() => _verifying = true);
+    try {
+      final matched = await ref
+          .read(paymentServiceProvider)
+          .verifyPendingCard(widget.card.id, amount);
+      if (!mounted) return;
+      setState(() => _verifying = false);
+      if (matched) {
+        _amountCtrl.clear();
+        AppSnackbar.success(context, 'Card verified — you can pay with it now');
+        widget.onVerified();
+      } else {
+        AppSnackbar.error(
+          context,
+          'Amount didn\'t match. Check your bank statement and try again.',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _verifying = false);
+        AppSnackbar.error(context, friendlyError(e));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final min = AppConstants.cardVerificationChargeMin.toStringAsFixed(0);
+    final max = AppConstants.cardVerificationChargeMax.toStringAsFixed(0);
+    final sym = AppConstants.currencySymbol;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.orange.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.orange.withValues(alpha: 0.30)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${widget.card.displayBrand} ••••${widget.card.lastFour} — verify to use',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'A small charge (between $sym$min and $sym$max) was sent. '
+            'Check your banking app, then enter the exact amount:',
+            style: TextStyle(fontSize: 11.5, color: Colors.orange.shade800),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 44,
+                  child: TextField(
+                    controller: _amountCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
+                    ],
+                    decoration: InputDecoration(
+                      prefixText: '$sym ',
+                      hintText: 'e.g. 250.00',
+                      filled: true,
+                      fillColor: Theme.of(context).colorScheme.surface,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 44,
+                child: ElevatedButton(
+                  onPressed: _verifying ? null : _verify,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: _verifying
+                      ? const SizedBox(
+                          width: 18, height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Verify'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

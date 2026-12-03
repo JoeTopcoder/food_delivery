@@ -1518,7 +1518,7 @@ class _SavedCardTileState extends State<_SavedCardTile> {
                               ],
                               decoration: InputDecoration(
                                 prefixText: '${AppConstants.currencySymbol} ',
-                                hintText: 'e.g. 3.00',
+                                hintText: 'e.g. 250.00',
                                 filled: true,
                                 fillColor: isDark
                                     ? const Color(0xFF1F2937)

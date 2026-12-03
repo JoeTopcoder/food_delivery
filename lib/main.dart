@@ -306,8 +306,15 @@ void main() {
         final stripeKey = AppConstants.stripePublishableKey;
         if (stripeKey.isNotEmpty) {
           Stripe.publishableKey = stripeKey;
-          Stripe.merchantIdentifier = AppConstants.stripeMerchantId;
-          Stripe.instance.applySettings().catchError((_) {});
+          // Only set a merchant id when one is configured (Apple Pay). An
+          // unregistered id makes applySettings() throw on iOS and breaks the
+          // card sheet, so leave it unset when empty.
+          if (AppConstants.stripeMerchantId.isNotEmpty) {
+            Stripe.merchantIdentifier = AppConstants.stripeMerchantId;
+          }
+          Stripe.instance.applySettings().catchError((e) {
+            AppLogger.error('[Stripe] applySettings failed: $e');
+          });
         }
       }
       AppLogger.info(
