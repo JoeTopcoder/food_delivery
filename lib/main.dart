@@ -47,6 +47,7 @@ import 'screens/customer/ordering/cart_screen.dart';
 import 'screens/admin/finance/admin_margin_screen.dart';
 import 'screens/admin/core/admin_operating_dashboard_screen.dart';
 import 'screens/admin/finance/admin_survival_screen.dart';
+import 'screens/admin/finance/admin_tithes_screen.dart';
 import 'features/concierge/presentation/concierge_screen.dart';
 import 'screens/customer/grocery/grocery_cart_screen.dart';
 import 'screens/customer/ordering/checkout_screen.dart';
@@ -1734,6 +1735,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 builder: (context) => const RoleGuard(
                   allowedRoles: ['admin'],
                   child: AdminSurgeScreen(),
+                ),
+              );
+            case '/admin-tithes':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminTithesScreen(),
                 ),
               );
             case '/admin-banners':
