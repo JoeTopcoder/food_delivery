@@ -2181,6 +2181,8 @@ class _DriverDocumentsSheetState extends State<_DriverDocumentsSheet> {
   Map<String, dynamic>? _license;
   Map<String, dynamic>? _vehicle;
   Map<String, dynamic>? _insurance;
+  // Driver contract / agreements the driver accepted at onboarding.
+  List<Map<String, dynamic>> _consents = [];
 
   // Resolved (possibly signed) image URLs
   final Map<String, String?> _resolvedUrls = {};
@@ -2220,6 +2222,15 @@ class _DriverDocumentsSheetState extends State<_DriverDocumentsSheet> {
       _license = results[1];
       _vehicle = results[2];
       _insurance = results[3];
+
+      // Driver contract / agreements (Terms, Privacy, Background check, …).
+      final consentRows = await SupabaseConfig.client
+          .from('driver_consents')
+          .select()
+          .eq('driver_id', widget.driverId);
+      _consents = (consentRows as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
 
       // Resolve signed URLs for private-bucket document images
       final privatePaths = <String, String?>{
@@ -2486,6 +2497,29 @@ class _DriverDocumentsSheetState extends State<_DriverDocumentsSheet> {
                                           _photoRow('Document',
                                               _resolvedUrls['insurance_doc']!),
                                       ]),
+                            const SizedBox(height: 14),
+                            _docSection(
+                              'Driver Contract / Agreements',
+                              Icons.gavel_rounded,
+                              _consents.isEmpty
+                                  ? [_docRow('Status', 'No agreements on record')]
+                                  : _consents.map((c) {
+                                      final type =
+                                          (c['consent_type'] ?? '').toString();
+                                      final ok = c['consented'] == true;
+                                      final at =
+                                          c['consented_at']?.toString() ?? '';
+                                      final when = at.length >= 10
+                                          ? at.substring(0, 10)
+                                          : '';
+                                      return _docRow(
+                                        _consentLabel(type),
+                                        ok
+                                            ? 'Accepted${when.isNotEmpty ? ' · $when' : ''}'
+                                            : 'Not accepted',
+                                      );
+                                    }).toList(),
+                            ),
                           ],
                         ),
             ),
@@ -2493,6 +2527,28 @@ class _DriverDocumentsSheetState extends State<_DriverDocumentsSheet> {
         ),
       ),
     );
+  }
+
+  String _consentLabel(String type) {
+    switch (type) {
+      case 'terms_of_service':
+        return 'Terms of Service';
+      case 'privacy_policy':
+        return 'Privacy Policy';
+      case 'background_check':
+        return 'Background Check';
+      case 'data_sharing':
+        return 'Data Sharing';
+      default:
+        return type.isEmpty
+            ? 'Agreement'
+            : type
+                .split('_')
+                .map((w) => w.isEmpty
+                    ? w
+                    : '${w[0].toUpperCase()}${w.substring(1)}')
+                .join(' ');
+    }
   }
 
   Widget _docSection(String title, IconData icon, List<Widget> rows) {
