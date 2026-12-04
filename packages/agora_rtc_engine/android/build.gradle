@@ -13,10 +13,18 @@ buildscript {
 
 }
 
+// Absolute path to THIS module's local Maven repo (captured here because inside
+// the allprojects closure `projectDir` resolves to each iterated project).
+def irisLocalRepo = new File(projectDir, 'localrepo')
+
 rootProject.allprojects {
     repositories {
         google()
         mavenCentral()
+        // Local Maven repo holding the namespace-rewritten iris AAR
+        // (io.agora.rtc.iris) so AGP 9 doesn't reject the duplicate
+        // "io.agora.rtc" namespace shared with agora-special-full.
+        maven { url irisLocalRepo.toURI().toString() }
     }
 }
 
@@ -58,7 +66,15 @@ dependencies {
     api fileTree(dir: "libs", include: ["*.jar"])
   } else {
     // iris dependencies start
-    api 'io.agora.rtc:iris-rtc:4.6.2-build.1'
+    // LOCAL REPACKAGED AAR: upstream io.agora.rtc:iris-rtc:4.6.2-build.1 declares
+    // the Android manifest namespace "io.agora.rtc", which collides with
+    // agora-special-full (same namespace). AGP 9 makes duplicate library
+    // namespaces a hard manifest-merger error. We serve a copy of the iris AAR
+    // (whose manifest package is rewritten to "io.agora.rtc.iris" — its only
+    // resource is a throwaway placeholder string and its classes.jar is empty,
+    // so the rename is inert) from localrepo/. Restore the Maven coordinate once
+    // Agora ships AARs with unique namespaces.
+    api 'io.agora.rtc:iris-rtc-ns:4.6.2-build.1'
     // iris dependencies end
 
     // native dependencies start
