@@ -774,6 +774,33 @@ class _DriverList extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 24),
+                      // Documents + Driver Contract/Agreements — available for
+                      // EVERY driver (approved or pending).
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => showModalBottomSheet(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => _DriverDocumentsSheet(
+                              driverId: driver.id,
+                              driverName: driver.fullName ?? 'Driver',
+                              driverRow: driver.toJson(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.folder_open_rounded, size: 16),
+                          label: const Text('View Documents & Contract'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF6366F1),
+                            side: const BorderSide(color: Color(0xFF6366F1)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       if (!isApproved) ...[
                         Row(
                           children: [
@@ -823,6 +850,8 @@ class _DriverList extends StatelessWidget {
                           ],
                         ),
                       ] else ...[
+                        _DriverOnlineControl(driverId: driver.id),
+                        const SizedBox(height: 12),
                         _DriverReceivingControl(driverId: driver.id),
                         const SizedBox(height: 12),
                         SizedBox(
@@ -984,7 +1013,9 @@ class _DriverList extends StatelessWidget {
                     _FloatQuickBtn(
                       label: 'Full',
                       onTap: () {
-                        amountCtrl.text = floatAmount.toStringAsFixed(0);
+                        // Exact value (incl. cents) so a true full collect isn't
+                        // blocked by rounding leaving a few cents behind.
+                        amountCtrl.text = floatAmount.toStringAsFixed(2);
                         setDialogState(() {});
                       },
                     ),
@@ -1018,7 +1049,8 @@ class _DriverList extends StatelessWidget {
                   final collectAmt =
                       double.tryParse(amountCtrl.text.trim()) ?? 0;
                   if (collectAmt <= 0) return;
-                  if (collectAmt > floatAmount) {
+                  // Allow a cent of slack so rounding never blocks a full collect.
+                  if (collectAmt > floatAmount + 0.01) {
                     AppSnackbar.warning(
                       context,
                       'Amount exceeds outstanding float',
@@ -1028,7 +1060,8 @@ class _DriverList extends StatelessWidget {
                   Navigator.of(context).pop();
                   try {
                     final driverService = ref.read(driverServiceProvider);
-                    if (collectAmt >= floatAmount) {
+                    // Within a cent of the full float → clear it entirely to 0.
+                    if (collectAmt >= floatAmount - 0.01) {
                       await driverService.collectFloat(driver.id);
                     } else {
                       await driverService.collectFloat(
@@ -2175,6 +2208,8 @@ class _DriverDocumentsSheetState extends State<_DriverDocumentsSheet> {
   Map<String, dynamic>? _license;
   Map<String, dynamic>? _vehicle;
   Map<String, dynamic>? _insurance;
+  // Driver contract / agreements the driver accepted at onboarding.
+  List<Map<String, dynamic>> _consents = [];
 
   // Resolved (possibly signed) image URLs
   final Map<String, String?> _resolvedUrls = {};
@@ -2214,6 +2249,15 @@ class _DriverDocumentsSheetState extends State<_DriverDocumentsSheet> {
       _license = results[1];
       _vehicle = results[2];
       _insurance = results[3];
+
+      // Driver contract / agreements (Terms, Privacy, Background check, …).
+      final consentRows = await SupabaseConfig.client
+          .from('driver_consents')
+          .select()
+          .eq('driver_id', widget.driverId);
+      _consents = (consentRows as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
 
       // Resolve signed URLs for private-bucket document images
       final privatePaths = <String, String?>{
@@ -2480,6 +2524,29 @@ class _DriverDocumentsSheetState extends State<_DriverDocumentsSheet> {
                                           _photoRow('Document',
                                               _resolvedUrls['insurance_doc']!),
                                       ]),
+                            const SizedBox(height: 14),
+                            _docSection(
+                              'Driver Contract / Agreements',
+                              Icons.gavel_rounded,
+                              _consents.isEmpty
+                                  ? [_docRow('Status', 'No agreements on record')]
+                                  : _consents.map((c) {
+                                      final type =
+                                          (c['consent_type'] ?? '').toString();
+                                      final ok = c['consented'] == true;
+                                      final at =
+                                          c['consented_at']?.toString() ?? '';
+                                      final when = at.length >= 10
+                                          ? at.substring(0, 10)
+                                          : '';
+                                      return _docRow(
+                                        _consentLabel(type),
+                                        ok
+                                            ? 'Accepted${when.isNotEmpty ? ' · $when' : ''}'
+                                            : 'Not accepted',
+                                      );
+                                    }).toList(),
+                            ),
                           ],
                         ),
             ),
@@ -2487,6 +2554,28 @@ class _DriverDocumentsSheetState extends State<_DriverDocumentsSheet> {
         ),
       ),
     );
+  }
+
+  String _consentLabel(String type) {
+    switch (type) {
+      case 'terms_of_service':
+        return 'Terms of Service';
+      case 'privacy_policy':
+        return 'Privacy Policy';
+      case 'background_check':
+        return 'Background Check';
+      case 'data_sharing':
+        return 'Data Sharing';
+      default:
+        return type.isEmpty
+            ? 'Agreement'
+            : type
+                .split('_')
+                .map((w) => w.isEmpty
+                    ? w
+                    : '${w[0].toUpperCase()}${w.substring(1)}')
+                .join(' ');
+    }
   }
 
   Widget _docSection(String title, IconData icon, List<Widget> rows) {
@@ -2783,6 +2872,155 @@ class _AssignStoreDialogState extends State<_AssignStoreDialog> {
 /// Admin on/off switch that controls whether a driver is offered new orders.
 /// Reads/writes `drivers.receiving_paused_until`: NULL = ON, a future time =
 /// paused until then, a far-future date = paused indefinitely.
+/// Admin control to bring a driver ONLINE / on-duty (or take them offline) —
+/// the same `is_online` + `is_available` state the driver sets from their own
+/// app's on-duty toggle. Lets an admin put a driver online so they start
+/// receiving and can accept deliveries without touching the driver's phone.
+class _DriverOnlineControl extends ConsumerStatefulWidget {
+  final String driverId;
+  const _DriverOnlineControl({required this.driverId});
+
+  @override
+  ConsumerState<_DriverOnlineControl> createState() =>
+      _DriverOnlineControlState();
+}
+
+class _DriverOnlineControlState extends ConsumerState<_DriverOnlineControl> {
+  bool _online = false;
+  DateTime? _lastSeen;
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final row = await SupabaseConfig.client
+          .from('drivers')
+          .select('is_online, is_available, last_seen')
+          .eq('id', widget.driverId)
+          .maybeSingle();
+      final ls = row?['last_seen'] as String?;
+      if (mounted) {
+        setState(() {
+          _online = (row?['is_online'] as bool? ?? false) ||
+              (row?['is_available'] as bool? ?? false);
+          _lastSeen = ls == null ? null : DateTime.tryParse(ls)?.toUtc();
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _toggle(bool value) async {
+    setState(() => _saving = true);
+    try {
+      await ref
+          .read(adminServiceProvider)
+          .setDriverOnline(widget.driverId, value);
+      ref.invalidate(allDriversAdminProvider);
+      if (mounted) {
+        setState(() {
+          _online = value;
+          if (value) _lastSeen = DateTime.now().toUtc();
+          _saving = false;
+        });
+        AppSnackbar.success(
+          context,
+          value ? 'Driver set ONLINE — now receiving deliveries'
+                : 'Driver set offline',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        AppSnackbar.error(context, friendlyError(e));
+      }
+    }
+  }
+
+  String _lastSeenText() {
+    final ls = _lastSeen;
+    if (ls == null) return 'never seen';
+    final d = DateTime.now().toUtc().difference(ls);
+    if (d.inMinutes < 1) return 'active just now';
+    if (d.inMinutes < 60) return 'active ${d.inMinutes}m ago';
+    if (d.inHours < 24) return 'active ${d.inHours}h ago';
+    return 'active ${d.inDays}d ago';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Center(
+          child: SizedBox(
+            width: 18, height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest
+            .withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            _online ? Icons.wifi_rounded : Icons.wifi_off_rounded,
+            size: 20,
+            color: _online ? const Color(0xFF10B981) : const Color(0xFF9CA3AF),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Driver Online (On Duty)',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _online
+                      ? 'Online — can accept deliveries · ${_lastSeenText()}'
+                      : 'Offline — not receiving deliveries',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_saving)
+            const SizedBox(
+              width: 20, height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            Switch(
+              value: _online,
+              activeThumbColor: const Color(0xFF10B981),
+              onChanged: _toggle,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DriverReceivingControl extends ConsumerStatefulWidget {
   final String driverId;
   const _DriverReceivingControl({required this.driverId});

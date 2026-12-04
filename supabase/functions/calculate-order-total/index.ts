@@ -142,10 +142,13 @@ Deno.serve(async (request) => {
     const menuItemIds = items.map((i) => i.menu_item_id);
     const { data: menuItems, error: menuErr } = await admin
       .from("menus")
-      .select("id, price, discounted_price, name, is_available")
+      // NB: `menus` has no `discounted_price` column — selecting it 500'd every
+      // order ("Could not fetch menu items"). It stores `discount` (a percent);
+      // the effective price is derived below, matching MenuItem.discountedPrice.
+      .select("id, price, discount, name, is_available")
       .in("id", menuItemIds);
     if (menuErr || !menuItems) {
-      return json({ error: "Could not fetch menu items" }, 500);
+      return json({ error: "Could not fetch menu items", details: menuErr?.message }, 500);
     }
 
     const menuMap = new Map(menuItems.map((m: Record<string, unknown>) => [m.id as string, m]));
@@ -160,7 +163,11 @@ Deno.serve(async (request) => {
       if (dbItem.is_available === false) {
         return json({ error: `"${dbItem.name}" is currently unavailable` }, 400);
       }
-      const price = (dbItem.discounted_price ?? dbItem.price) as number;
+      // Effective price = price − (price × discount%), matching the app's
+      // MenuItem.discountedPrice getter. `menus` has no discounted_price column.
+      const basePrice = Number(dbItem.price) || 0;
+      const discPct = Number(dbItem.discount) || 0;
+      const price = discPct > 0 ? basePrice - (basePrice * discPct / 100) : basePrice;
       let sideTotal = 0;
 
       // Verify sides if provided

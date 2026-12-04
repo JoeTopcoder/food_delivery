@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.2+19
+version: 1.1.4+21
 
 environment:
   sdk: ^3.9.0
@@ -68,6 +68,7 @@ dependencies:
   # Payment Gateway
   webview_flutter: ^4.13.1
   url_launcher: ^6.3.2
+  package_info_plus: ^10.2.2
   flutter_credit_card: ^4.1.0
   
   # Real-time & WebSocket
@@ -192,6 +193,7 @@ flutter:
     # Role-based incoming-call ringtones played by the in-app call screen
     # (copies of android/app/src/main/res/raw/, which only Android can use).
     - assets/sounds/
+    - assets/audio/order_alert.wav
 
   # To add custom fonts to your application, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a

@@ -232,12 +232,43 @@ Deno.serve(async (request) => {
     return json({ error: "Missing required fields", request_id: requestId }, 400);
   }
 
+  // Server-authoritative outstanding wallet debt folded into CASH orders (below).
+  const payIsCash = !["stripe", "card", "wallet"].includes(paymentMethod);
+  let cashDebt = 0;
+
   // Blocked customers cannot place orders (admin_block_customer sets is_active=false).
+  // A per-customer cash_disabled flag additionally blocks cash-on-delivery.
   {
     const { data: u } = await admin
-      .from("users").select("is_active").eq("id", userId).maybeSingle();
+      .from("users").select("is_active, cash_disabled").eq("id", userId).maybeSingle();
     if (u && u.is_active === false) {
-      return json({ error: "Your account has been suspended. Please contact support.", request_id: requestId }, 403);
+      return json({
+        error:
+          "Your account is currently on hold, so you can't place an order right now. Please reach out to us at sales@thehotbite.com and we'll be happy to help you get back ordering.",
+        code: "ACCOUNT_SUSPENDED",
+        request_id: requestId,
+      }, 403);
+    }
+    // Server-authoritative: this customer may not pay with cash on delivery.
+    if (u && u.cash_disabled === true && payIsCash) {
+      return json({
+        error:
+          "Cash on delivery isn't available for your account. Please pay by card to place your order.",
+        code: "CASH_NOT_ALLOWED",
+        request_id: requestId,
+      }, 403);
+    }
+
+    // Outstanding wallet debt (e.g. an admin charged a cash order to the wallet)
+    // is carried onto this CASH order: added to the total the driver collects and
+    // cleared once the order exists. Card/wallet orders clear debt client-side
+    // against the completed payment; a cash order is 'pending', so the client's
+    // clear (which requires a completed order) silently fails — hence this is
+    // handled server-side for cash.
+    if (payIsCash) {
+      const { data: w } = await admin
+        .from("wallets").select("debt_balance").eq("user_id", userId).maybeSingle();
+      cashDebt = Math.max(0, Number(w?.debt_balance ?? 0));
     }
   }
 
@@ -761,6 +792,12 @@ Deno.serve(async (request) => {
       if (typeof routed === "string" && routed) fulfillmentRestaurantId = routed;
     } catch (_) { /* fall back to the browsed location */ }
 
+    // Fold any outstanding wallet debt into the CASH order total so the driver
+    // collects it; the debt is cleared right after the order is inserted.
+    if (cashDebt > 0) {
+      totalAmount = round2(totalAmount + cashDebt);
+    }
+
     // ── 5. Insert order ──────────────────────────────────────────────────
     const orderData: Record<string, unknown> = {
       id: orderId,           // use pre-generated UUID (needed for wallet_pay above)
@@ -770,6 +807,7 @@ Deno.serve(async (request) => {
       tax_amount: serverTaxAmount,
       delivery_fee: deliveryFee,
       total_amount: totalAmount,
+      outstanding_debt_charged: cashDebt, // NOT NULL column — 0 when no debt
       status: initialStatus,
       delivery_address: deliveryAddress,
       delivery_latitude: deliveryLatitude,
@@ -853,6 +891,21 @@ Deno.serve(async (request) => {
 
     if (orderErr || !order) {
       return json({ error: "Failed to create order", details: orderErr?.message }, 500);
+    }
+
+    // Clear the outstanding wallet debt now that the cash order carrying it
+    // exists. Service-role call bypasses the completed-order gate (a cash order
+    // is 'pending'); the debt was already added to total_amount above.
+    if (cashDebt > 0) {
+      try {
+        await admin.rpc("checkout_clear_debt_direct", {
+          p_user_id: userId,
+          p_amount: cashDebt,
+          p_reference: orderId,
+        });
+      } catch (e) {
+        console.error(`[place-order] debt clear failed for ${orderId}: ${e instanceof Error ? e.message : e}`);
+      }
     }
 
     // ── Company sponsorship: mark the slot placed & record company charges ───

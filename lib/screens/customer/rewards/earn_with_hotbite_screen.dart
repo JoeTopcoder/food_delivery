@@ -29,7 +29,9 @@ class _EarnWithHotBiteScreenState extends ConsumerState<EarnWithHotBiteScreen> {
     return _Data(summary: summary, rewards: rewards);
   }
 
-  void _reload() => setState(() => _future = _load());
+  void _reload() => setState(() {
+        _future = _load();
+      });
 
   String _money(dynamic cents) {
     final c = (cents is num) ? cents.toInt() : int.tryParse('${cents ?? 0}') ?? 0;

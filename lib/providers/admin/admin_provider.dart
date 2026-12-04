@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart' as riverpod_pkg;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../services/admin/admin_service.dart';
 import '../../services/notifications/notification_service.dart';
@@ -27,6 +29,54 @@ final allUsersProvider =
       return adminService.getAllUsers(offset: offset, limit: limit);
     });
 
+/// Each user's address for the admin list: their default saved address (falling
+/// back to the newest). One query, reduced to one address per user_id.
+final userDefaultAddressesProvider =
+    riverpod_pkg.FutureProvider.autoDispose<Map<String, String>>((ref) async {
+  final rows = await SupabaseConfig.client
+      .from('user_addresses')
+      .select('user_id, address, is_default, created_at')
+      .order('is_default', ascending: false)
+      .order('created_at', ascending: false);
+  final map = <String, String>{};
+  for (final r in (rows as List)) {
+    final uid = r['user_id'] as String?;
+    final addr = (r['address'] as String?)?.trim();
+    if (uid == null || addr == null || addr.isEmpty) continue;
+    // First row per user wins (default first, then newest).
+    map.putIfAbsent(uid, () => addr);
+  }
+  return map;
+});
+
+/// A customer's saved addresses, for the admin user-details view — default
+/// first, then newest. Each row carries the full address text plus coordinates
+/// (when the customer geocoded it) so admin can navigate to it on a map.
+final customerAddressesProvider = riverpod_pkg.FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, userId) async {
+  final rows = await SupabaseConfig.client
+      .from('user_addresses')
+      .select('label, address, latitude, longitude, is_default, created_at')
+      .eq('user_id', userId)
+      .order('is_default', ascending: false)
+      .order('created_at', ascending: false);
+  return (rows as List)
+      .map((r) => Map<String, dynamic>.from(r as Map))
+      .toList();
+});
+
+/// A customer's current (server-synced) cart, for the admin user view. Null when
+/// the customer has nothing in their cart.
+final customerCartProvider = riverpod_pkg.FutureProvider.autoDispose
+    .family<Map<String, dynamic>?, String>((ref, userId) async {
+  final res = await SupabaseConfig.client
+      .from('customer_carts')
+      .select('items, item_count, restaurant_id, updated_at')
+      .eq('user_id', userId)
+      .maybeSingle();
+  return res == null ? null : Map<String, dynamic>.from(res);
+});
+
 /// Users search provider
 final userSearchProvider =
     riverpod_pkg.FutureProvider.autoDispose.family<List<user_models.User>, String>((
@@ -54,18 +104,130 @@ final userStatisticsProvider =
       return adminService.getUserStatistics();
     });
 
+/// In-memory last-known super-admin result, keyed by user id. Survives provider
+/// re-runs (it's autoDispose) so a brief backend hiccup can't flip the UI.
+final Map<String, bool> _superAdminMemCache = {};
+
+/// Read the last known super-admin value for [uid] — memory first, then the
+/// persisted copy (survives app restarts). Null = never determined.
+Future<bool?> _cachedSuperAdmin(String uid) async {
+  if (_superAdminMemCache.containsKey(uid)) return _superAdminMemCache[uid];
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getBool('super_admin_$uid');
+    if (v != null) _superAdminMemCache[uid] = v;
+    return v;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Persist a freshly confirmed super-admin value.
+Future<void> _storeSuperAdmin(String uid, bool value) async {
+  _superAdminMemCache[uid] = value;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('super_admin_$uid', value);
+  } catch (_) {/* cache is best-effort */}
+}
+
 /// Whether the signed-in admin is a SUPER admin (full dashboard) vs a regular
 /// admin (restricted dashboard: orders, riders, restaurants, stores only).
+///
+/// STRICT RULE: a transient backend failure must NEVER change the user's role.
+/// When the database is overloaded or briefly unreachable the RPC can time out
+/// — the old code "failed closed" to `false`, which demoted a super admin to
+/// the restricted admin dashboard (this actually happened during a DB outage).
+/// Now we (1) retry a few times, and (2) on genuine failure fall back to the
+/// LAST KNOWN value (persisted), never to `false`. This flag is only a UI
+/// navigation gate anyway — real permissions are enforced server-side by RLS
+/// and by each privileged RPC's own `is_super_admin` check — so keeping the
+/// last known view on an outage is safe.
 final adminIsSuperAdminProvider =
     riverpod_pkg.FutureProvider.autoDispose<bool>((ref) async {
-  try {
-    final res = await Supabase.instance.client
-        .rpc('current_user_is_super_admin');
-    return res == true;
-  } catch (_) {
-    // On any error, fail closed to the restricted dashboard.
+  final uid = Supabase.instance.client.auth.currentUser?.id;
+  if (uid == null) {
+    // Not signed in yet — don't persist anything, don't assume a role.
     return false;
   }
+
+  // Try a few times: a momentary hiccup (DB under load) must not demote anyone.
+  for (var attempt = 0; attempt < 3; attempt++) {
+    try {
+      final res = await Supabase.instance.client
+          .rpc('current_user_is_super_admin')
+          .timeout(const Duration(seconds: 6));
+      final isSuper = res == true;
+      await _storeSuperAdmin(uid, isSuper); // remember the confirmed answer
+      return isSuper;
+    } catch (_) {
+      if (attempt < 2) {
+        await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+      }
+    }
+  }
+
+  // Backend unreachable after retries: KEEP the last known role rather than
+  // demoting. Only if we've truly never confirmed this user do we show the
+  // restricted view (first-ever load during an outage).
+  final cached = await _cachedSuperAdmin(uid);
+  if (cached != null) {
+    AppLogger.warning(
+      'current_user_is_super_admin unreachable — keeping last known '
+      'super-admin=$cached (no role change on outage)',
+    );
+    return cached;
+  }
+  return false;
+});
+
+/// Count of orders still UNACTIONED (status 'pending') past the attention
+/// threshold (5 minutes). Polls every 20s so the threshold crosses even without
+/// a DB change. Drives the loud in-app order-attention alarm for admins.
+final unactionedOrdersCountProvider =
+    riverpod_pkg.StreamProvider.autoDispose<int>((ref) async* {
+  final client = Supabase.instance.client;
+  Future<int> fetch() async {
+    try {
+      final cutoff = DateTime.now()
+          .toUtc()
+          .subtract(const Duration(minutes: 5))
+          .toIso8601String();
+      final rows = await client
+          .from('orders')
+          .select('id')
+          .eq('status', 'pending')
+          .lt('ordered_at', cutoff);
+      return (rows as List).length;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  yield await fetch();
+  await for (final _ in Stream<void>.periodic(const Duration(seconds: 20))) {
+    yield await fetch();
+  }
+});
+
+/// Live system-health summary for the super-admin overview strip.
+/// Pulls the `admin_db_health()` RPC (connections + service signals) and the
+/// `admin-lookup` edge function (`host_metrics`: host CPU/RAM/disk) in parallel.
+/// Host metrics are allowed to fail softly (returns nulls for those fields).
+final dbHealthSummaryProvider =
+    riverpod_pkg.FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
+  final client = Supabase.instance.client;
+  Map<String, dynamic> host = {};
+  final rpcFuture = client.rpc('admin_db_health');
+  try {
+    final res =
+        await client.functions.invoke('admin-lookup', body: {'action': 'host_metrics'});
+    if (res.data is Map) host = Map<String, dynamic>.from(res.data as Map);
+  } catch (_) {
+    host = {};
+  }
+  final rpc = Map<String, dynamic>.from(await rpcFuture as Map);
+  return {'rpc': rpc, 'host': host};
 });
 
 /// Per-customer profile stats (wallet balance, order count/spend, last order)

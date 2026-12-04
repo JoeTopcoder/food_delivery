@@ -106,7 +106,7 @@ class HotBiteLogo extends StatelessWidget {
           SizedBox(
             width: width,
             child: Text(
-            'Quick to Order. Fast to Deliver.',
+            'Convenience at Your Fingertips.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: wordSize * 0.36,

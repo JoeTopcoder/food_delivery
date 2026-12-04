@@ -291,7 +291,7 @@ class _SplashScreenState extends State<SplashScreen>
                         Opacity(
                           opacity: _titleOpacity.value,
                           child: Text(
-                            'Quick to Order. Fast to Deliver.',
+                            'Convenience at Your Fingertips.',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w500,
@@ -562,10 +562,10 @@ class _AppLaunchSplashState extends ConsumerState<AppLaunchSplash> {
     }));
 
     // Cold-start intro video: full-screen, plays once, muted. The clip carries
-    // the HotBite branding, so no logo/text overlay is drawn on top. We extend
-    // the min-visible window to the clip's length so it plays through before we
+    // the HotBite branding (no logo/text overlay is drawn on top). We extend the
+    // min-visible window to the clip's length so it plays through before we
     // navigate on. Best-effort: if it fails to load we fall back to a plain
-    // background and the normal min-visible floor.
+    // black background and the normal min-visible floor.
     _videoController = VideoPlayerController.asset('assets/video/splash_bg.mp4')
       ..setLooping(false)
       ..setVolume(0)
@@ -751,29 +751,24 @@ class _AppLaunchSplashState extends ConsumerState<AppLaunchSplash> {
 
   @override
   Widget build(BuildContext context) {
-    // Clean full-screen intro video on black. The clip carries the HotBite
-    // branding, so there is no logo/tagline/spinner overlay. Until the video is
-    // ready (or if it fails), a plain black screen is shown briefly.
+    // Full-screen intro video on black. The clip carries the HotBite branding,
+    // so no centered logo/tagline/spinner is drawn on top. Until the video is
+    // ready (or if it fails to load) a plain black screen shows briefly.
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Background intro video (falls back to the black Scaffold until ready).
-          if (_videoReady && _videoController != null)
-            FittedBox(
-              fit: BoxFit.cover,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(
-                width: _videoController!.value.size.width,
-                height: _videoController!.value.size.height,
-                child: VideoPlayer(_videoController!),
+      body: (_videoReady && _videoController != null)
+          ? SizedBox.expand(
+              child: FittedBox(
+                fit: BoxFit.cover,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox(
+                  width: _videoController!.value.size.width,
+                  height: _videoController!.value.size.height,
+                  child: VideoPlayer(_videoController!),
+                ),
               ),
-            ),
-          // No logo overlay: the intro video already shows the HotBite logo, and
-          // a static logo on top doubled it (two overlapping logos).
-        ],
-      ),
+            )
+          : const SizedBox.shrink(),
     );
   }
 }

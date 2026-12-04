@@ -599,7 +599,7 @@ class _AddCardScreenState extends ConsumerState<AddCardScreen> {
         throw Exception('Unable to verify card setup.');
       }
 
-      final expiresAt = DateTime.now().toUtc().add(const Duration(minutes: 30));
+      final expiresAt = DateTime.now().toUtc().add(const Duration(hours: 24));
       final savedCard = await paymentService.savePendingCard(
         userId: userId,
         cardBrand: cardBrand,

@@ -3,6 +3,7 @@
 import '../../../utils/est_datetime.dart';
 import 'dart:async' show unawaited;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_stripe/flutter_stripe.dart' show StripeException;
 import 'package:intl/intl.dart';
@@ -24,6 +25,7 @@ import '../../../models/money/saved_card_model.dart';
 import '../../../providers/money/payment_provider.dart';
 import '../../../config/supabase_config.dart';
 import '../../../utils/app_theme.dart';
+import '../wallet_payments/add_card_screen.dart';
 import '../../../utils/context_extensions.dart';
 import '../../../providers/money/wallet_provider.dart';
 import '../ordering/order_success_screen.dart';
@@ -38,6 +40,7 @@ import '../../../features/recipient/recipient_service.dart';
 import '../../../features/recipient/recipient_selector.dart';
 import '../../../utils/app_feedback_widgets.dart';
 import '../../../widgets/driver/outstanding_debt_banner.dart';
+import '../../../widgets/auth/phone_number_prompt.dart';
 import '../../../providers/catalog/recommendation_provider.dart';
 import '../../../providers/admin/decision_engine_provider.dart';
 import '../home/home_screen.dart' show activeAdForOrderProvider, clearActiveAd;
@@ -55,6 +58,24 @@ final usdJmdRateProvider = FutureProvider.autoDispose<double>((ref) async {
     return (v != null && v > 0) ? v : 160.0;
   } catch (_) {
     return 160.0;
+  }
+});
+
+/// Whether the current customer is blocked from paying with cash (admin flag
+/// users.cash_disabled). When true, the checkout hides the Cash option and
+/// place-order rejects cash server-side.
+final cashDisabledProvider = FutureProvider.autoDispose<bool>((ref) async {
+  try {
+    final uid = ref.watch(currentUserIdProvider);
+    if (uid == null) return false;
+    final row = await SupabaseConfig.client
+        .from('users')
+        .select('cash_disabled')
+        .eq('id', uid)
+        .maybeSingle();
+    return (row?['cash_disabled'] as bool?) ?? false;
+  } catch (_) {
+    return false;
   }
 });
 
@@ -1026,14 +1047,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                           ],
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      _PaymentTile(
-                        icon: Icons.payments_rounded,
-                        label: 'Cash on Delivery',
-                        subtitle: 'Pay with cash when your order arrives',
-                        selected: _selectedPayment == 'cash',
-                        onTap: () => setState(() => _selectedPayment = 'cash'),
-                      ),
+                      // Cash is hidden for customers an admin has restricted to
+                      // card-only (users.cash_disabled); place-order also enforces
+                      // this server-side.
+                      if (!(ref.watch(cashDisabledProvider).valueOrNull ?? false)) ...[
+                        const SizedBox(height: 6),
+                        _PaymentTile(
+                          icon: Icons.payments_rounded,
+                          label: 'Cash on Delivery',
+                          subtitle: 'Pay with cash when your order arrives',
+                          selected: _selectedPayment == 'cash',
+                          onTap: () => setState(() => _selectedPayment = 'cash'),
+                        ),
+                      ],
                       if (_selectedPayment == 'stripe') ...[
                         const SizedBox(height: 12),
                         // ── Saved Cards (verified only) ──
@@ -1045,8 +1071,40 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                               final verifiedCards = savedCards
                                   .where((c) => c.isVerified)
                                   .toList();
+                              // Cards just added here are PENDING — let the
+                              // customer verify them inline (enter the charge
+                              // amount) without leaving checkout.
+                              final pendingCards = savedCards
+                                  .where((c) => c.isPending && !c.isExpired)
+                                  .toList();
+                              final pendingSection = pendingCards.isEmpty
+                                  ? const SizedBox.shrink()
+                                  : Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const SizedBox(height: 8),
+                                        ...pendingCards.map(
+                                          (card) => _CheckoutPendingCardTile(
+                                            card: card,
+                                            onVerified: () {
+                                              if (currentUserId != null) {
+                                                ref.invalidate(
+                                                  savedCardsProvider(
+                                                      currentUserId),
+                                                );
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    );
                               if (verifiedCards.isEmpty) {
-                                return Container(
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
                                   width: double.infinity,
                                   padding: EdgeInsets.all(
                                     Responsive.cardPadding(context),
@@ -1081,16 +1139,54 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        'Add a card from your Wallet first',
+                                        'Add a card to pay by Credit / Debit',
                                         style: TextStyle(
                                           fontSize: Responsive.smallText(
                                             context,
                                           ),
                                           color: Colors.grey.shade700,
                                         ),
+                                        textAlign: TextAlign.center,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: ElevatedButton.icon(
+                                          onPressed: () async {
+                                            final added = await Navigator.of(
+                                              context,
+                                            ).push<bool>(
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    const AddCardScreen(),
+                                              ),
+                                            );
+                                            if (added == true &&
+                                                currentUserId != null) {
+                                              ref.invalidate(savedCardsProvider(
+                                                  currentUserId));
+                                            }
+                                          },
+                                          icon: const Icon(Icons.add, size: 18),
+                                          label: const Text('Add Card'),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor:
+                                                AppTheme.primaryColor,
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 12),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ),
+                                    ),
+                                    pendingSection,
+                                  ],
                                 );
                               }
                               return Column(
@@ -1163,6 +1259,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                       ),
                                     ),
                                   ),
+                                  pendingSection,
                                 ],
                               );
                             },
@@ -1939,13 +2036,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                         '${AppConstants.currencySymbol}'
                                         '${grandTotal.toStringAsFixed(2)}';
                                     if (_selectedPayment == 'stripe') {
-                                      final rate = ref
-                                              .watch(usdJmdRateProvider)
-                                              .valueOrNull ??
-                                          160.0;
-                                      final usd =
-                                          (grandTotal / rate).toStringAsFixed(2);
-                                      return 'Pay Now \u2014 \$$usd';
+                                      // Show the amount in JMD on the button
+                                      // (the figure the customer is charged in
+                                      // our currency); Stripe's own sheet still
+                                      // shows the processor currency.
+                                      return 'Pay Now \u2014 $amt';
                                     }
                                     return '${isPickup ? "Place Pickup Order" : "Place Order"} \u2014 $amt';
                                   }(),
@@ -2082,6 +2177,32 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
     double companyServiceFee = 0,
   }) async {
     if (_placingOrder) return;
+    // Lock IMMEDIATELY (before any await) so a fast second tap can't slip past
+    // this guard while the phone prompt / wallet check below are awaiting — that
+    // race was the main way a double-tap created two orders.
+    setState(() => _placingOrder = true);
+
+    // Require a contact number before the order goes through, so the driver and
+    // admin can reach the customer. Shows the required phone dialog only if the
+    // account has none (e.g. an older Google/Apple sign-up); no-op otherwise.
+    await promptForPhoneIfMissing(context, ref);
+    if (!mounted) return;
+
+    // Re-read the outstanding debt FRESH at submit time. The wallet stream can be
+    // stale — e.g. an admin added a debt after the customer opened checkout — so
+    // the captured value may be 0 and the debt would be silently dropped from the
+    // order (never charged, never cleared). The DB is authoritative.
+    try {
+      final uid = ref.read(currentUserIdProvider);
+      if (uid != null) {
+        final row = await SupabaseConfig.client
+            .from('wallets')
+            .select('debt_balance')
+            .eq('user_id', uid)
+            .maybeSingle();
+        outstandingDebt = (row?['debt_balance'] as num?)?.toDouble() ?? 0;
+      }
+    } catch (_) {/* keep the value passed in */}
 
     final grandTotal = total + outstandingDebt;
 
@@ -2096,11 +2217,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
           'Insufficient wallet balance (${AppConstants.currencySymbol}${walletBalance.toStringAsFixed(2)}). '
           'Top up ${AppConstants.currencySymbol}${(grandTotal - walletBalance).toStringAsFixed(2)} more or choose another payment method.',
         );
+        setState(() => _placingOrder = false); // release the lock set above
         return;
       }
     }
-
-    setState(() => _placingOrder = true);
 
     try {
       // Proactively refresh the session so edge functions always get a fresh HS256 token.
@@ -2229,6 +2349,44 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
             ),
           )
           .toList();
+
+      // ── Availability guard — BEFORE taking any payment ─────────────────────
+      // Verify every cart item is still available now. This runs before the
+      // card is charged (card is charged client-side below), so a customer is
+      // never charged for an order place-order would then reject — e.g. items
+      // added to the cart before a menu was updated/replaced.
+      try {
+        final ids = cart.map((c) => c.menuItem.id).toList();
+        if (ids.isNotEmpty) {
+          final rows = await SupabaseConfig.client
+              .from('menus')
+              .select('id, is_available')
+              .inFilter('id', ids);
+          final avail = <String, bool>{
+            for (final r in (rows as List))
+              (r as Map)['id'] as String: r['is_available'] == true,
+          };
+          final gone = cart
+              .where((c) => avail[c.menuItem.id] != true)
+              .map((c) => c.menuItem.name)
+              .toSet()
+              .toList();
+          if (gone.isNotEmpty) {
+            if (mounted) {
+              setState(() => _placingOrder = false);
+              AppSnackbar.error(
+                context,
+                'These items are no longer available: ${gone.join(", ")}. '
+                'Please remove them from your cart and try again.',
+              );
+            }
+            return;
+          }
+        }
+      } catch (_) {
+        // Non-fatal: if the check itself fails, fall through to the server's
+        // own validation (which still protects against charging incorrectly).
+      }
 
       // Check if order came from a featured ad
       final activeAd = ref.read(activeAdForOrderProvider);
@@ -2857,6 +3015,143 @@ class _PaymentTile extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Inline verification for a card the customer just added on checkout: they
+/// enter the small charge amount (0–500 JMD) and the card becomes usable here
+/// without having to leave for the Wallet screen.
+class _CheckoutPendingCardTile extends ConsumerStatefulWidget {
+  final SavedCard card;
+  final VoidCallback onVerified;
+  const _CheckoutPendingCardTile({required this.card, required this.onVerified});
+
+  @override
+  ConsumerState<_CheckoutPendingCardTile> createState() =>
+      _CheckoutPendingCardTileState();
+}
+
+class _CheckoutPendingCardTileState
+    extends ConsumerState<_CheckoutPendingCardTile> {
+  final _amountCtrl = TextEditingController();
+  bool _verifying = false;
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verify() async {
+    final amount = double.tryParse(_amountCtrl.text.trim());
+    if (amount == null || amount <= 0) {
+      AppSnackbar.error(context, 'Enter the exact amount that was charged');
+      return;
+    }
+    setState(() => _verifying = true);
+    try {
+      final matched = await ref
+          .read(paymentServiceProvider)
+          .verifyPendingCard(widget.card.id, amount);
+      if (!mounted) return;
+      setState(() => _verifying = false);
+      if (matched) {
+        _amountCtrl.clear();
+        AppSnackbar.success(context, 'Card verified — you can pay with it now');
+        widget.onVerified();
+      } else {
+        AppSnackbar.error(
+          context,
+          'Amount didn\'t match. Check your bank statement and try again.',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _verifying = false);
+        AppSnackbar.error(context, friendlyError(e));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final min = AppConstants.cardVerificationChargeMin.toStringAsFixed(0);
+    final max = AppConstants.cardVerificationChargeMax.toStringAsFixed(0);
+    final sym = AppConstants.currencySymbol;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.orange.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.orange.withValues(alpha: 0.30)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${widget.card.displayBrand} ••••${widget.card.lastFour} — verify to use',
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'A small charge (between $sym$min and $sym$max) was sent. '
+            'Check your banking app, then enter the exact amount:',
+            style: TextStyle(fontSize: 11.5, color: Colors.orange.shade800),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 44,
+                  child: TextField(
+                    controller: _amountCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
+                    ],
+                    decoration: InputDecoration(
+                      prefixText: '$sym ',
+                      hintText: 'e.g. 250.00',
+                      filled: true,
+                      fillColor: Theme.of(context).colorScheme.surface,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 44,
+                child: ElevatedButton(
+                  onPressed: _verifying ? null : _verify,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: _verifying
+                      ? const SizedBox(
+                          width: 18, height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Text('Verify'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

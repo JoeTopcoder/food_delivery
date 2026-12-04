@@ -32,6 +32,7 @@ class DeliveryRegionService {
     required double longitude,
     double radiusKm = 10.0,
     List<LatLng>? polygon,
+    bool isExclusion = false,
   }) async {
     final res = await _client
         .from('delivery_regions')
@@ -41,6 +42,7 @@ class DeliveryRegionService {
           'longitude': longitude,
           'radius_km': radiusKm,
           'is_active': true,
+          'is_exclusion': isExclusion,
           if (polygon != null && polygon.length >= 3)
             'polygon': polygon
                 .map((p) => {'lat': p.latitude, 'lng': p.longitude})
@@ -101,6 +103,15 @@ class DeliveryRegionService {
       }
       return _haversineKm(lat, lng, r.latitude, r.longitude) <= r.radiusKm;
     });
+  }
+
+  /// Whether [lat]/[lng] falls inside [region] — its drawn polygon when it has
+  /// one, otherwise its centre+radius circle. Shared by the customer zone
+  /// filter so restaurant listings and checkout gating agree on "inside".
+  static bool regionContains(DeliveryRegion region, double lat, double lng) {
+    if (region.hasPolygon) return _pointInPolygon(lat, lng, region.polygon!);
+    return _haversineKm(lat, lng, region.latitude, region.longitude) <=
+        region.radiusKm;
   }
 
   /// Ray-casting point-in-polygon test.

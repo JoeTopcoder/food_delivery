@@ -4,6 +4,7 @@ import '../../../providers/auth_user/auth_provider.dart';
 import '../../../providers/admin/ai_staff_provider.dart';
 import '../../../providers/admin/admin_provider.dart';
 import 'package:food_driver/config/app_constants.dart';
+import '../../../widgets/admin/order_attention_alarm.dart';
 
 /// Redesigned admin Overview — matches the HotBite admin mockup: greeting,
 /// 2×2 KPI grid, dark AI Staff hero, "Needs attention", "Manage your business"
@@ -48,6 +49,13 @@ class AdminOverviewScreen extends ConsumerWidget {
     final activeStores = (s['active_stores'] ?? 0).toString();
     final loading = stats.isLoading;
 
+    // Tithes = 10% of this quarter's platform revenue (refreshes daily).
+    final quarterStats =
+        ref.watch(adminOverviewStatsProvider('quarter')).valueOrNull ??
+            const {};
+    final quarterRev = ((quarterStats['platform_revenue'] ?? 0) as num).toDouble();
+    final tithesDue = quarterRev > 0 ? quarterRev * 0.10 : 0.0;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF4F5F7),
       body: SafeArea(
@@ -59,6 +67,8 @@ class AdminOverviewScreen extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
+              // Loud alarm for orders unactioned past 5 minutes.
+              const OrderAttentionAlarm(),
               // ── Header ──
               Row(children: [
                 const Icon(Icons.local_fire_department_rounded, color: _orange, size: 28),
@@ -103,6 +113,10 @@ class AdminOverviewScreen extends ConsumerWidget {
               ]),
               const SizedBox(height: 16),
 
+              // ── System Health strip (live CPU/RAM/disk/connections) ──
+              _healthStrip(context, ref),
+              const SizedBox(height: 16),
+
               // ── KPI grid (④ tappable) ──
               // Row 1: money — Total Sales (all sales the company made, GMV)
               // beside Platform Revenue (what HotBite actually earns).
@@ -121,7 +135,7 @@ class AdminOverviewScreen extends ConsumerWidget {
               Row(children: [
                 Expanded(child: _kpi('Active stores', activeStores, Icons.storefront_rounded, const Color(0xFF7C3AED), loading, () => Navigator.pushNamed(context, '/admin-restaurants'))),
                 const SizedBox(width: 12),
-                const Expanded(child: SizedBox()),
+                Expanded(child: _kpi('Tithes (10%)', '${AppConstants.currencyCode} ${_fmt(tithesDue)}', Icons.volunteer_activism_rounded, const Color(0xFFDB2777), loading, () => Navigator.pushNamed(context, '/admin-tithes'))),
               ]),
               const SizedBox(height: 16),
 
@@ -203,6 +217,7 @@ class AdminOverviewScreen extends ConsumerWidget {
     ]),
     _ToolCat('People & Places', [
       _Tool('Users', Icons.people_rounded, '/admin-users'),
+      _Tool('Top Customers', Icons.emoji_events_rounded, '/admin-top-customers'),
       _Tool('Restaurants', Icons.restaurant_rounded, '/admin-restaurants'),
       _Tool('Drivers', Icons.two_wheeler_rounded, '/admin-drivers'),
       _Tool('Add Driver', Icons.person_add_rounded, '/admin-drivers'),
@@ -265,7 +280,133 @@ class AdminOverviewScreen extends ConsumerWidget {
       _Tool('Workflow Station', Icons.account_tree_rounded, '/admin-workflow-station'),
       _Tool('Ask AI', Icons.chat_rounded, '/admin-ai/ask'),
     ]),
+    _ToolCat('System', [
+      _Tool('System Health', Icons.monitor_heart_rounded, '/admin-db-health'),
+      _Tool('Accounting Export', Icons.table_chart_rounded, '/admin-accounting-export'),
+    ]),
   ];
+
+  // ── Live System Health strip (dark card, tappable → full screen) ──
+  Widget _healthStrip(BuildContext context, WidgetRef ref) {
+    const bg = Color(0xFF17141F);
+    const border = Color(0xFF2A2533);
+    const purple = Color(0xFFA855F7);
+    const textLo = Color(0xFF9A93A8);
+    const green = Color(0xFF22C55E);
+    const amber = Color(0xFFF59E0B);
+    const red = Color(0xFFEF4444);
+    const grey = Color(0xFF6B7280);
+
+    Color statusColor(String s) => switch (s) {
+          'critical' || 'down' => red,
+          'warning' || 'degraded' || 'idle' => amber,
+          'operational' || 'healthy' => green,
+          _ => grey,
+        };
+    String pctStatus(double p, {double w = 75, double c = 90}) =>
+        p >= c ? 'critical' : (p >= w ? 'warning' : 'healthy');
+    double? asNum(dynamic v) =>
+        v == null ? null : (v is num ? v.toDouble() : double.tryParse('$v'));
+    String fmtPct(double v) =>
+        v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(1);
+
+    final async = ref.watch(dbHealthSummaryProvider);
+
+    Widget gauge(String label, String value, double frac, Color color) =>
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label, style: const TextStyle(color: textLo, fontSize: 11, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 3),
+            Text(value, style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w800, height: 1.0)),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: frac.clamp(0, 1).toDouble(),
+                minHeight: 5,
+                backgroundColor: border,
+                valueColor: AlwaysStoppedAnimation(color),
+              ),
+            ),
+          ]),
+        );
+
+    List<Widget> gauges() {
+      final data = async.valueOrNull;
+      if (data == null) {
+        // loading / error placeholders
+        return [
+          for (final l in const ['CPU', 'RAM', 'Disk', 'Conns'])
+            gauge(l, '—', 0, grey),
+        ].expand((w) => [w, const SizedBox(width: 14)]).toList()
+          ..removeLast();
+      }
+      final host = Map<String, dynamic>.from(data['host'] ?? {});
+      final rpc = Map<String, dynamic>.from(data['rpc'] ?? {});
+      final metrics = (rpc['metrics'] as List?) ?? const [];
+      final conn = metrics.cast<Map>().firstWhere(
+          (m) => m['key'] == 'connections', orElse: () => const {});
+      final cpu = asNum(host['cpu_pct']);
+      final mem = asNum(host['memory_pct']);
+      final disk = asNum(host['disk_pct']);
+      final connPct = asNum(conn['pct']) ?? 0;
+      final connUsed = (conn['value'] ?? '—').toString();
+      final connMax = (conn['max'] ?? '').toString();
+
+      return [
+        gauge('CPU', cpu == null ? 'n/a' : '${fmtPct(cpu)}%',
+            cpu == null ? 0 : cpu / 100,
+            cpu == null ? grey : statusColor(pctStatus(cpu, w: 70, c: 85))),
+        const SizedBox(width: 14),
+        gauge('RAM', mem == null ? 'n/a' : '${fmtPct(mem)}%',
+            mem == null ? 0 : mem / 100,
+            mem == null ? grey : statusColor(pctStatus(mem))),
+        const SizedBox(width: 14),
+        gauge('Disk', disk == null ? 'n/a' : '${fmtPct(disk)}%',
+            disk == null ? 0 : disk / 100,
+            disk == null ? grey : statusColor(pctStatus(disk, w: 80, c: 90))),
+        const SizedBox(width: 14),
+        gauge('Conns', '$connUsed/$connMax', (connPct / 100).clamp(0, 1).toDouble(),
+            statusColor(pctStatus(connPct))),
+      ];
+    }
+
+    final overall = (async.valueOrNull?['rpc']?['overall_status'] as String?) ?? 'healthy';
+    final oc = async.isLoading ? grey : statusColor(overall);
+
+    return InkWell(
+      onTap: () => Navigator.pushNamed(context, '/admin-db-health'),
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: border),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.monitor_heart_rounded, color: purple, size: 18),
+            const SizedBox(width: 8),
+            const Text('System Health',
+                style: TextStyle(color: Color(0xFFF4F2F8), fontSize: 15, fontWeight: FontWeight.w800)),
+            const SizedBox(width: 8),
+            Container(
+              width: 8, height: 8,
+              decoration: BoxDecoration(color: oc, shape: BoxShape.circle),
+            ),
+            const Spacer(),
+            Row(children: [
+              Text(async.isLoading ? 'Loading…' : 'View', style: const TextStyle(color: textLo, fontSize: 12, fontWeight: FontWeight.w600)),
+              const Icon(Icons.chevron_right_rounded, color: textLo, size: 18),
+            ]),
+          ]),
+          const SizedBox(height: 14),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: gauges()),
+        ]),
+      ),
+    );
+  }
 
   Widget _toolCategory(BuildContext context, _ToolCat cat) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -392,6 +533,7 @@ class AdminOverviewScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
+            const OrderAttentionAlarm(),
             Row(children: [
               const Icon(Icons.local_fire_department_rounded,
                   color: _orange, size: 28),

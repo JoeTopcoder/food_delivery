@@ -1,5 +1,6 @@
 ﻿import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../utils/est_datetime.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide User;
@@ -15,6 +16,22 @@ import '../../../widgets/common/app_cached_image.dart';
 import '../../restaurant/orders/order_picking_screen.dart';
 import 'package:food_driver/config/app_constants.dart';
 import '../finance/admin_wallet_adjust_sheet.dart';
+
+/// Opens the device dialer to call a number locally (e.g. the order's
+/// restaurant). Strips formatting to digits/+ so the tel: URI is valid.
+Future<void> _dialPhone(BuildContext context, String phone) async {
+  final cleaned = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+  if (cleaned.isEmpty) return;
+  try {
+    final ok = await launchUrl(Uri(scheme: 'tel', path: cleaned),
+        mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      AppSnackbar.error(context, 'Could not open the dialer');
+    }
+  } catch (_) {
+    if (context.mounted) AppSnackbar.error(context, 'Could not open the dialer');
+  }
+}
 
 /// Realtime listener that auto-refreshes admin orders on any change.
 final _adminOrderRealtimeProvider = Provider.autoDispose<void>((ref) {
@@ -39,7 +56,7 @@ final _adminAllOrdersProvider =
           // (user_id = customer, student_id = student-verification link), so
           // PostgREST needs the explicit relationship or the query errors.
           .select(
-            '*, restaurants(name, store_type, is_fast_food), '
+            '*, restaurants(name, store_type, is_fast_food, phone), '
             'users!orders_user_id_fkey(name, email, phone), '
             // Assigned rider: orders.driver_id -> drivers -> users(name, phone)
             'driver:drivers!orders_driver_id_fkey(id, vehicle_type, '
@@ -526,6 +543,7 @@ class _OrderCard extends StatelessWidget {
     final user = order['users'] as Map?;
     final restaurantName = (restaurant?['name'] ?? 'Unknown Restaurant')
         .toString();
+    final restaurantPhone = (restaurant?['phone'] ?? '').toString().trim();
     final customerName = (user?['name'] ?? user?['email'] ?? 'Customer')
         .toString();
     final customerPhone = (user?['phone'] ?? '').toString().trim();
@@ -583,15 +601,18 @@ class _OrderCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '#${shortId.toUpperCase()}',
+                        restaurantName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
                           color: Theme.of(context).colorScheme.onSurface,
                         ),
                       ),
                       Text(
-                        orderedAt != null ? _formatDate(orderedAt) : 'Date N/A',
+                        '#${shortId.toUpperCase()}  ·  '
+                        '${orderedAt != null ? _formatDate(orderedAt) : 'Date N/A'}',
                         style: TextStyle(
                           fontSize: 11,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -648,7 +669,40 @@ class _OrderCard extends StatelessWidget {
               _DetailRow(icon: Icons.phone_outlined, text: customerPhone),
             ],
             const SizedBox(height: 4),
-            _DetailRow(icon: Icons.store_outlined, text: restaurantName),
+            Row(
+              children: [
+                Expanded(
+                  child: _DetailRow(
+                      icon: Icons.store_outlined, text: restaurantName),
+                ),
+                if (restaurantPhone.isNotEmpty)
+                  InkWell(
+                    onTap: () => _dialPhone(context, restaurantPhone),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16A34A).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.call_rounded,
+                              size: 15, color: Color(0xFF16A34A)),
+                          SizedBox(width: 5),
+                          Text('Call',
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF16A34A))),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             if (deliveryAddress.isNotEmpty) ...[
               const SizedBox(height: 4),
               _DetailRow(
@@ -1649,9 +1703,16 @@ class _AssignDriverSheetState extends ConsumerState<_AssignDriverSheet> {
 // Shows the vertical (Food/Grocery), customer, store, address, payment, totals,
 // and the itemised line items (fetched on open).
 
-class _OrderDetailSheet extends ConsumerWidget {
+class _OrderDetailSheet extends ConsumerStatefulWidget {
   final Map<String, dynamic> order;
   const _OrderDetailSheet({required this.order});
+
+  @override
+  ConsumerState<_OrderDetailSheet> createState() => _OrderDetailSheetState();
+}
+
+class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
+  Map<String, dynamic> get order => widget.order;
 
   bool get _isGrocery {
     final st = (order['restaurants'] as Map?)?['store_type']?.toString();
@@ -1686,13 +1747,14 @@ class _OrderDetailSheet extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final id = (order['id'] ?? '').toString();
     final shortId = id.length > 8 ? id.substring(0, 8) : id;
     final status = (order['status'] ?? 'unknown').toString();
     final user = order['users'] as Map?;
     final restaurant = order['restaurants'] as Map?;
+    final restaurantPhone = (restaurant?['phone'] ?? '').toString().trim();
     final address = (order['delivery_address'] ?? '').toString();
 
     return DraggableScrollableSheet(
@@ -1764,9 +1826,44 @@ class _OrderDetailSheet extends ConsumerWidget {
           ),
           const SizedBox(height: 18),
 
-          _detailRow(context, Icons.storefront_rounded,
-              _isGrocery ? 'Store' : 'Restaurant',
-              (restaurant?['name'] ?? 'Unknown').toString()),
+          Row(
+            children: [
+              Expanded(
+                child: _detailRow(context, Icons.storefront_rounded,
+                    _isGrocery ? 'Store' : 'Restaurant',
+                    (restaurant?['name'] ?? 'Unknown').toString()),
+              ),
+              if (restaurantPhone.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: InkWell(
+                    onTap: () => _dialPhone(context, restaurantPhone),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF16A34A).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.call_rounded,
+                              size: 16, color: Color(0xFF16A34A)),
+                          SizedBox(width: 5),
+                          Text('Call',
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF16A34A))),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
           _detailRow(context, Icons.person_rounded, 'Customer',
               (user?['name'] ?? user?['email'] ?? 'Customer').toString()),
           // Customer phone — always shown to admins/super-admins; tap to copy.
@@ -1866,11 +1963,14 @@ class _OrderDetailSheet extends ConsumerWidget {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 5),
                       child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${it['quantity'] ?? 1}×',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w700, fontSize: 13)),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Text('${it['quantity'] ?? 1}×',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 13)),
+                          ),
                           const SizedBox(width: 8),
                           _ItemThumb(url: it['image_url'] as String?),
                           const SizedBox(width: 10),
@@ -1878,35 +1978,86 @@ class _OrderDetailSheet extends ConsumerWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                    (it['item_name'] ?? 'Item').toString(),
-                                    style: const TextStyle(fontSize: 13)),
-                                // Selected options/sides (e.g. meat flavor).
+                                // Item name + line total on the same row.
+                                Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                          (it['item_name'] ?? 'Item')
+                                              .toString(),
+                                          style: const TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600)),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                        _money(
+                                            it['subtotal'] ?? it['price']),
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 13)),
+                                  ],
+                                ),
+                                // Selected options/sides, each on its own
+                                // bulleted line with its add-on price.
                                 if ((it['sides'] as List?)?.isNotEmpty ?? false)
-                                  Text(
-                                    (it['sides'] as List).join(', '),
-                                    style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: scheme.primary,
-                                        fontWeight: FontWeight.w600),
-                                  ),
+                                  ...(it['sides'] as List).map((s) {
+                                    final sm = s as Map;
+                                    final sp =
+                                        (sm['price'] as num?)?.toDouble() ?? 0;
+                                    return Padding(
+                                      padding: const EdgeInsets.only(top: 3),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                                top: 4, right: 6),
+                                            child: Icon(Icons.circle,
+                                                size: 5,
+                                                color: scheme.primary),
+                                          ),
+                                          Expanded(
+                                            child: Text(
+                                              '${sm['name']}',
+                                              style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: scheme.primary,
+                                                  fontWeight: FontWeight.w600),
+                                            ),
+                                          ),
+                                          if (sp > 0)
+                                            Text(
+                                              '+${_money(sp)}',
+                                              style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: scheme.onSurfaceVariant,
+                                                  fontWeight: FontWeight.w500),
+                                            ),
+                                        ],
+                                      ),
+                                    );
+                                  }),
                                 if (((it['special_instructions'] ?? '')
                                         .toString()
                                         .trim()
                                         .isNotEmpty))
-                                  Text(
-                                    'Note: ${it['special_instructions']}',
-                                    style: TextStyle(
-                                        fontSize: 11,
-                                        fontStyle: FontStyle.italic,
-                                        color: scheme.onSurfaceVariant),
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 3),
+                                    child: Text(
+                                      'Note: ${it['special_instructions']}',
+                                      style: TextStyle(
+                                          fontSize: 11,
+                                          fontStyle: FontStyle.italic,
+                                          color: scheme.onSurfaceVariant),
+                                    ),
                                   ),
                               ],
                             ),
                           ),
-                          Text(_money(it['subtotal'] ?? it['price']),
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w600, fontSize: 13)),
                         ],
                       ),
                     ),
@@ -1947,7 +2098,15 @@ class _OrderDetailSheet extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
           ],
-          _AdminOrderOptionsButton(order: order),
+          _AdminOrderOptionsButton(
+            order: order,
+            // Rebuild the sheet after an options change (e.g. payment method)
+            // so the updated order is actually reflected, and refresh the list.
+            onChanged: () {
+              ref.invalidate(_adminAllOrdersProvider);
+              if (mounted) setState(() {});
+            },
+          ),
           const SizedBox(height: 16),
           _AdminMoneyActions(order: order),
         ],
@@ -2064,18 +2223,21 @@ class _OrderDetailSheet extends ConsumerWidget {
       try {
         final sideRows = await SupabaseConfig.client
             .from('order_item_sides')
-            .select('order_item_id, side_name')
+            .select('order_item_id, side_name, side_price')
             .inFilter('order_item_id', itemIds);
-        final sidesByItem = <dynamic, List<String>>{};
+        final sidesByItem = <dynamic, List<Map<String, dynamic>>>{};
         for (final s in (sideRows as List)) {
           final oid = s['order_item_id'];
           final name = (s['side_name'] as String?)?.trim();
           if (name != null && name.isNotEmpty) {
-            (sidesByItem[oid] ??= <String>[]).add(name);
+            (sidesByItem[oid] ??= <Map<String, dynamic>>[]).add({
+              'name': name,
+              'price': (s['side_price'] as num?)?.toDouble() ?? 0,
+            });
           }
         }
         for (final it in items) {
-          it['sides'] = sidesByItem[it['id']] ?? const <String>[];
+          it['sides'] = sidesByItem[it['id']] ?? const <Map<String, dynamic>>[];
         }
       } catch (_) {/* options are best-effort */}
     }
@@ -2524,7 +2686,10 @@ class _ServerOrderSearchState extends State<_ServerOrderSearch> {
 // ── Admin per-order options menu (Notes, Block, Edit Order/Fee, etc.) ────────
 class _AdminOrderOptionsButton extends StatelessWidget {
   final Map<String, dynamic> order;
-  const _AdminOrderOptionsButton({required this.order});
+  /// Called after an option changes the order, so the parent sheet/list can
+  /// rebuild and reflect the change (e.g. a new payment method).
+  final VoidCallback? onChanged;
+  const _AdminOrderOptionsButton({required this.order, this.onChanged});
 
   String get _orderId => (order['id'] ?? '').toString();
   String? get _userId => order['user_id']?.toString();
@@ -2563,27 +2728,43 @@ class _AdminOrderOptionsButton extends StatelessWidget {
       (Icons.edit_note_rounded, 'Edit Order', () async => _editOrder(context)),
       (Icons.local_shipping_rounded, 'Edit Delivery Fee', () => _editDeliveryFee(context)),
       (Icons.payments_rounded, 'Change Payment Method', () => _changePayment(context)),
+      (Icons.money_off_rounded, 'Block / Allow Cash Payment', () => _toggleCash(context)),
       (Icons.block_rounded, 'Block Customer', () => _blockCustomer(context)),
     ];
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text('Select Option',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          ),
-          for (final it in items)
-            ListTile(
-              leading: Icon(it.$1, color: const Color(0xFF4F46E5)),
-              title: Text(it.$2),
-              onTap: () { Navigator.pop(ctx); it.$3(); },
+        child: ConstrainedBox(
+          // Cap the sheet so a long option list never overflows the screen;
+          // the options scroll within this height on small devices.
+          constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.85),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Select Option',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
             ),
-          const SizedBox(height: 8),
-        ]),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final it in items)
+                    ListTile(
+                      leading: Icon(it.$1, color: const Color(0xFF4F46E5)),
+                      title: Text(it.$2),
+                      onTap: () { Navigator.pop(ctx); it.$3(); },
+                    ),
+                  const SizedBox(height: 8),
+                ],
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -2718,6 +2899,7 @@ class _AdminOrderOptionsButton extends StatelessWidget {
       order['delivery_fee'] = m['delivery_fee'] ?? fee;
       order['tax_amount'] = m['tax_amount'] ?? order['tax_amount'];
       order['total_amount'] = m['total_amount'] ?? order['total_amount'];
+      onChanged?.call();
       if (context.mounted) _toast(context, 'Delivery fee updated');
     } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
   }
@@ -2740,9 +2922,57 @@ class _AdminOrderOptionsButton extends StatelessWidget {
     );
     if (chosen == null || !context.mounted) return;
     try {
-      await _rpc('admin_change_payment_method', {'p_order_id': _orderId, 'p_method': chosen});
+      final r = await _rpc('admin_change_payment_method',
+          {'p_order_id': _orderId, 'p_method': chosen});
       order['payment_method'] = chosen;
-      if (context.mounted) _toast(context, 'Payment method → $chosen');
+      if (chosen != 'cash') order['payment_status'] = 'completed';
+      onChanged?.call();
+      final charged = r is Map && r['wallet_charged'] == true;
+      if (context.mounted) {
+        _toast(context, charged
+            ? 'Payment → wallet · customer wallet charged (carried as debt if short)'
+            : 'Payment method → $chosen');
+      }
+    } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
+  }
+
+  // ── Block / allow cash payment (card-only customer) ──
+  Future<void> _toggleCash(BuildContext context) async {
+    if (_userId == null) return;
+    bool current = false;
+    try {
+      final row = await SupabaseConfig.client
+          .from('users').select('cash_disabled').eq('id', _userId!).maybeSingle();
+      current = (row?['cash_disabled'] as bool?) ?? false;
+    } catch (_) {/* assume cash allowed */}
+    final willDisable = !current;
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(willDisable ? 'Block cash payment' : 'Allow cash payment'),
+        content: Text(willDisable
+            ? 'This customer will only be able to pay by card — the Cash on '
+                'Delivery option is hidden and cash orders are rejected.'
+            : 'This customer will be able to pay with cash on delivery again.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: willDisable ? const Color(0xFFDC2626) : const Color(0xFF059669)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(willDisable ? 'Block cash' : 'Allow cash')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await _rpc('admin_set_cash_disabled', {'p_user_id': _userId, 'p_disabled': willDisable});
+      if (context.mounted) {
+        _toast(context, willDisable
+            ? 'Cash blocked — customer must pay by card'
+            : 'Cash payment re-enabled');
+      }
     } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
   }
 

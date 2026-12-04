@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:supabase_flutter/supabase_flutter.dart'
+    show AuthChangeEvent, PostgrestException;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../config/supabase_config.dart';
@@ -256,6 +259,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _authStateSub = _authService.onAuthStateChanged().listen((event) async {
       final session = event.session;
 
+      // Password-recovery deep link: the email link opens the app and
+      // establishes a temporary recovery session. Send the user to the reset
+      // screen (new-password fields) instead of logging them straight into the
+      // app — otherwise the app opens with nowhere to set a new password.
+      if (event.event == AuthChangeEvent.passwordRecovery) {
+        AppLogger.info('[Auth] Password recovery link opened — opening reset screen');
+        NotificationService.navigatorKey?.currentState
+            ?.pushNamed('/reset-password');
+        return;
+      }
+
       if (session == null) {
         // Guard against spurious null events during token refresh on resume.
         // Supabase can emit a null session event mid-refresh; if the SDK still
@@ -306,6 +320,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
     String? fallbackEmail,
   }) async {
     const cacheBox = 'user_profile';
+
+    // A session now exists — attribute any referral code captured at signup so
+    // the referrer earns their HotBite+ bounty. No-op when nothing is pending.
+    unawaited(_applyPendingReferral());
 
     // Serve cached profile immediately so the app opens without waiting for DB.
     try {
@@ -386,11 +404,39 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  /// If the user entered a friend's referral code at signup, attribute it now
+  /// that a session exists. Runs on every authenticated hydrate but is a no-op
+  /// unless a code is pending; self-clears once applied (or if the code is
+  /// invalid) so it never retries forever. Transient/network errors keep the
+  /// code for the next hydrate.
+  Future<void> _applyPendingReferral() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final code = prefs.getString('pending_referral_code')?.trim();
+      if (code == null || code.isEmpty) return;
+      if (SupabaseConfig.client.auth.currentSession == null) return;
+      try {
+        await SupabaseConfig.client
+            .rpc('referral_set_referrer', params: {'p_code': code});
+        await prefs.remove('pending_referral_code');
+        AppLogger.info('[Referral] Signup referral code attributed');
+      } on PostgrestException catch (e) {
+        // Invalid code → drop it so we don't retry endlessly. Other errors
+        // (e.g. offline) are left pending for the next hydrate.
+        if (e.message.toLowerCase().contains('not found')) {
+          await prefs.remove('pending_referral_code');
+          AppLogger.info('[Referral] Pending referral code invalid — dropped');
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> signUp({
     required String email,
     required String password,
     required String name,
     required String role,
+    String? phone,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
@@ -399,6 +445,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         password: password,
         name: name,
         role: role,
+        phone: phone,
       );
       AppLogger.info('Sign up successful');
       if (response.user != null) {

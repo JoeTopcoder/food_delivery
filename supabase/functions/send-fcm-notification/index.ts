@@ -139,6 +139,9 @@ async function sendFcm(msg: FcmMessage): Promise<Record<string, unknown>> {
           notification: {
             channel_id: "food_driver_notifications_v3",
             sound: "order_alert",
+            // Flat white silhouette for the status-bar icon (full-colour logo
+            // shows clipped as a white blob).
+            icon: "ic_stat_notification",
           },
         }),
       },

@@ -24,6 +24,23 @@ function json(body: Record<string, unknown>, status = 200) {
   });
 }
 
+/// Caller's user id from the (verified) JWT in the Authorization header. Used to
+/// enforce codes assigned to a specific customer (promo_codes.target_user_id).
+function callerIdFromJwt(req: Request): string | null {
+  try {
+    const tok = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+    if (!tok) return null;
+    const part = tok.split(".")[1];
+    if (!part) return null;
+    const payload = JSON.parse(
+      atob(part.replace(/-/g, "+").replace(/_/g, "/")),
+    );
+    return (payload.sub as string) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -56,6 +73,13 @@ Deno.serve(async (request) => {
       // Already used / deactivated
       if (!promo.is_active) {
         return json({ valid: false, error: "This code has already been used." });
+      }
+      // Customer-specific code — only the assigned customer can redeem it.
+      if (promo.target_user_id) {
+        const callerId = callerIdFromJwt(request);
+        if (!callerId || callerId !== promo.target_user_id) {
+          return json({ valid: false, error: "This code isn't available for your account." });
+        }
       }
       // Restaurant scoping — a code tied to one restaurant (e.g. a banner
       // promotion) can't be redeemed against a different one.
@@ -133,7 +157,10 @@ Deno.serve(async (request) => {
     const userCoupon = userCouponAny;
     // Bridge: insert into promo_codes so future lookups hit path 1
     const bridgeId = crypto.randomUUID();
-    await admin.from("promo_codes").insert({
+    // Upsert so a concurrent/repeat validation doesn't error on the unique code.
+    // (`.insert().onConflict().ignore()` is not valid supabase-js v2 — it threw
+    // and 500'd every loyalty/user_coupon code the moment this path was hit.)
+    await admin.from("promo_codes").upsert({
       id: bridgeId,
       code: userCoupon.code,
       description: userCoupon.reason ?? "AI-generated coupon",
@@ -144,7 +171,7 @@ Deno.serve(async (request) => {
       usage_count: 0,
       is_active: true,
       expires_at: userCoupon.expires_at,
-    }).onConflict("code").ignore();
+    }, { onConflict: "code", ignoreDuplicates: true });
 
     const discount = Math.round(subtotal * userCoupon.discount_percent / 100 * 100) / 100;
     return json({

@@ -10,6 +10,7 @@ import '../../utils/friendly_error.dart';
 import '../../utils/app_feedback_widgets.dart';
 import '../../core/utils/responsive.dart';
 import '../../widgets/common/quickdash_logo.dart';
+import '../../widgets/auth/phone_number_prompt.dart';
 
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key, this.role});
@@ -153,7 +154,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     }
   }
 
-  void _navigateAfterSignIn() {
+  Future<void> _navigateAfterSignIn() async {
     if (!mounted) return;
     final role = ref.read(authNotifierProvider).user?.role;
 
@@ -166,6 +167,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       );
       return;
     }
+
+    // Apple/Google sign-ups arrive with no phone (and Apple often no name) —
+    // capture whatever's missing before entering the app (no-op if complete).
+    await promptForMissingProfileInfo(context, ref);
+    if (!mounted) return;
 
     Navigator.of(context).pushNamedAndRemoveUntil(
       _routeForRole(role),
@@ -247,7 +253,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Quick to Order. Fast to Deliver.',
+                      'Convenience at Your Fingertips.',
                       style: TextStyle(
                         fontSize: 13,
                         fontStyle: FontStyle.italic,

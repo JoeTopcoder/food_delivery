@@ -242,8 +242,8 @@ Deno.serve(async (request) => {
         "metadata[order_id]": orderId,
         "metadata[user_id]": userData.user.id,
         "metadata[type]": txnType,
-        // What the customer sees on their card statement (5–22 chars).
-        statement_descriptor_suffix: "HotBite Tech",
+        // Statement descriptor comes from the Stripe account prefix
+        // ("HOTBITE TECHNOLOGIES"); no per-charge suffix (22-char cap).
         receipt_email: email,
         description:
           txnType === "wallet_topup"
@@ -752,8 +752,8 @@ Deno.serve(async (request) => {
         "metadata[order_id]": orderId,
         "metadata[user_id]": userData.user.id,
         "metadata[type]": txnType,
-        // What the customer sees on their card statement (5–22 chars).
-        statement_descriptor_suffix: "HotBite Tech",
+        // Statement descriptor comes from the Stripe account prefix
+        // ("HOTBITE TECHNOLOGIES"); no per-charge suffix (22-char cap).
         receipt_email: email,
         description,
       });
@@ -856,8 +856,8 @@ Deno.serve(async (request) => {
         "metadata[order_id]": orderId,
         "metadata[user_id]": userData.user.id,
         "metadata[type]": txnType,
-        // What the customer sees on their card statement (5–22 chars).
-        statement_descriptor_suffix: "HotBite Tech",
+        // Statement descriptor comes from the Stripe account prefix
+        // ("HOTBITE TECHNOLOGIES"); no per-charge suffix (22-char cap).
         receipt_email: email,
         description,
       });

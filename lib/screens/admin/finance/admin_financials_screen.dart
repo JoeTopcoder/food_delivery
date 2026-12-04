@@ -52,6 +52,8 @@ class AdminFinancialsScreen extends ConsumerWidget {
             final stripeFeesCollected = (data['stripe_fees_collected'] ?? 0).toDouble();
             final platformServiceFeesCollected =
                 (data['platform_service_fees_collected'] ?? 0).toDouble();
+            final menuMarkupEarnings =
+                (data['menu_markup_earnings'] ?? 0).toDouble();
             final netRevenue = (data['net_revenue'] ?? (grossRevenue - stripeFeesCollected)).toDouble();
             final totalDiscounts = (data['total_discounts'] ?? 0).toDouble();
             final operatingExpenses = (data['operating_expenses'] ?? 0).toDouble();
@@ -241,6 +243,19 @@ class AdminFinancialsScreen extends ConsumerWidget {
                   color: const Color(0xFFF59E0B),
                   mainValue: platformServiceFeesCollected,
                   subLabel: '(2.9% × subtotal) + \$0.30 + \$1.00 per order',
+                  subValue: null,
+                ),
+
+                const SizedBox(height: 12),
+
+                // ── Menu Markup Earnings (platform margin on food) ──
+                _FinancialCard(
+                  title: 'Menu Markup Earnings',
+                  icon: Icons.trending_up_rounded,
+                  color: const Color(0xFF10B981),
+                  mainValue: menuMarkupEarnings,
+                  subLabel:
+                      'Platform margin: marked-up price minus restaurant cost',
                   subValue: null,
                 ),
 

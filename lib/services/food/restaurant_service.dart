@@ -1,9 +1,11 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../config/app_constants.dart';
 import '../../models/catalog/restaurant_model.dart';
+import '../../models/delivery/delivery_region_model.dart';
 import '../../utils/app_logger.dart';
 import '../../utils/api_retry.dart';
 import '../driver/delivery_fee_service.dart';
+import '../driver/delivery_region_service.dart';
 
 // Columns needed by Restaurant.fromJson — explicit list avoids pulling large
 // unused fields (description, operating_hours JSON, etc.) on list requests.
@@ -12,7 +14,7 @@ const _kRestaurantListCols = 'id, name, image_url, cuisine_type, rating, '
     'review_count, delivery_fee, estimated_delivery_time, is_open, '
     'is_verified, address, latitude, longitude, store_type, tags, '
     'opening_time, closing_time, operating_hours, commission_rate, owner_id, created_at, updated_at, '
-    'chain_id, chain_name';
+    'chain_id, chain_name, featured_category';
 
 class RestaurantService {
   final SupabaseClient _supabaseClient;
@@ -22,7 +24,51 @@ class RestaurantService {
   final double? originLat;
   final double? originLng;
 
-  RestaurantService(this._supabaseClient, {this.originLat, this.originLng});
+  /// Active delivery zones (from `delivery_regions`). When the customer's
+  /// address falls inside one or more zones, listings are narrowed to the
+  /// restaurants that are ALSO inside those zones (zone-first), then the browse
+  /// radius is applied. Empty / customer-not-in-any-zone → radius only.
+  final List<DeliveryRegion> regions;
+
+  RestaurantService(
+    this._supabaseClient, {
+    this.originLat,
+    this.originLng,
+    this.regions = const [],
+  });
+
+  /// Zone-first narrowing. If the customer's address is inside at least one
+  /// active zone, keep only restaurants inside ANY of those same zones. If the
+  /// customer is in no zone (or we have no zones / no location), pass through so
+  /// the radius filter alone decides. Restaurants with no coordinates are kept
+  /// (never silently dropped — same policy as the radius filter).
+  List<Restaurant> _zoneFilter(List<Restaurant> all) {
+    if (regions.isEmpty) return all;
+    final lat = originLat, lng = originLng;
+    if (lat == null || lng == null) return all;
+
+    final custZones = regions
+        .where((z) => DeliveryRegionService.regionContains(z, lat, lng))
+        .toList();
+    if (custZones.isEmpty) return all; // address in no zone → radius decides
+
+    final kept = all.where((r) {
+      final rLat = r.latitude, rLng = r.longitude;
+      // Zoned customer + a store whose location we can't confirm → exclude it,
+      // rather than leaking an out-of-zone store that simply lacks coordinates.
+      if (rLat == null || rLng == null) return false;
+      return custZones
+          .any((z) => DeliveryRegionService.regionContains(z, rLat, rLng));
+    }).toList();
+
+    if (kept.length != all.length) {
+      AppLogger.info(
+        'Zone filter: customer in ${custZones.map((z) => z.name).join(" / ")} '
+        '— kept ${kept.length} of ${all.length} store(s)',
+      );
+    }
+    return kept;
+  }
 
   /// Drops stores too far away for the customer to order from.
   ///
@@ -78,7 +124,10 @@ class RestaurantService {
     final collapsed = _collapseChains(
       rawRows.map((r) => Map<String, dynamic>.from(r as Map)).toList(),
     );
-    return _inRange(collapsed.map((r) => Restaurant.fromJson(r)).toList());
+    final models = collapsed.map((r) => Restaurant.fromJson(r)).toList();
+    // Zone-first: if the address is inside a delivery zone, restrict to that
+    // zone's restaurants; then apply the browse radius.
+    return _inRange(_zoneFilter(models));
   }
 
   /// A restaurant chain (same `chain_id`, e.g. all KFC branches) is shown to the

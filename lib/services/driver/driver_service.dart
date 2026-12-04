@@ -208,6 +208,9 @@ class DriverService {
           .update({
             'is_available': isAvailable,
             'is_online': isAvailable,
+            // The driver is governing their own state via the app heartbeat now,
+            // so drop any admin-forced-online override.
+            'online_forced_by_admin': false,
             if (isAvailable) 'last_seen': DateTime.now().toUtc().toIso8601String(),
             'updated_at': DateTime.now().toIso8601String(),
           })

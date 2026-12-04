@@ -68,6 +68,7 @@ class AiStaffHubScreen extends StatelessWidget {
       ['Alerts', Icons.warning_amber_rounded, const Color(0xFFDC2626), '/admin-ai-staff/alerts'],
       ['History', Icons.history_rounded, const Color(0xFF0891B2), '/admin-ai-staff/history'],
       ['Banner Studio', Icons.auto_awesome_rounded, const Color(0xFFFF6B00), '/admin-ai-banner-studio'],
+      ['Social Media', Icons.campaign_rounded, const Color(0xFFEC4899), '/admin-social-media'],
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('AI Staff'), actions: const [_RunNowButton()]),

@@ -205,6 +205,15 @@ class OrderService {
         AppLogger.error(
           'place-order FunctionException: status=${fe.status}, reason=${fe.reasonPhrase}, details=$raw',
         );
+        // A blocked/suspended account is also a 403 — surface the friendly
+        // message instead of treating it as a JWT error and retrying (which
+        // would swallow it into a generic "something went wrong").
+        if (raw.contains('ACCOUNT_SUSPENDED')) {
+          throw Exception('account_suspended');
+        }
+        if (raw.contains('CASH_NOT_ALLOWED')) {
+          throw Exception('cash_not_allowed');
+        }
         final isJwtError =
             fe.status == 401 ||
             fe.status == 403 ||
@@ -229,8 +238,24 @@ class OrderService {
             throw Exception('Something went wrong. Please try again.');
           }
         } else {
-          AppLogger.error('Not a JWT error, rethrowing: $fe');
-          rethrow;
+          // Surface the edge function's REAL error message (e.g. "These items
+          // are no longer available. Please review your cart.") instead of
+          // rethrowing the raw FunctionException, which friendlyError can't
+          // unwrap and so turns into a useless generic "Something went wrong".
+          AppLogger.error('Not a JWT error, surfacing message: $fe');
+          String extracted = '';
+          final d = fe.details;
+          if (d is Map) {
+            extracted = (d['error'] ?? d['message'])?.toString() ?? '';
+          } else if (d != null) {
+            try {
+              final m = jsonDecode(d.toString());
+              if (m is Map) extracted = (m['error'] ?? m['message'])?.toString() ?? '';
+            } catch (_) {/* not JSON */}
+          }
+          throw Exception(
+            extracted.isNotEmpty ? extracted : 'Failed to place order (${fe.status}).',
+          );
         }
       }
 
@@ -269,10 +294,48 @@ class OrderService {
         'Order $orderId created successfully, fetching full details...',
       );
 
-      // Fetch complete order with items for the Flutter model
-      final completeOrder = await getOrderById(orderId);
-      AppLogger.info('Order created successfully via Edge Function');
-      return completeOrder;
+      // The order IS created server-side now. Fetch full details for the
+      // success screen — but NEVER fail the customer over a transient read:
+      // immediately after the insert the row can be briefly invisible to the
+      // customer's own SELECT (read-after-write / RLS-visibility lag), and
+      // getOrderById returns null on any error. Returning null here made the
+      // checkout throw "Order could not be created" even though it WAS placed —
+      // so the customer saw a failure and often re-ordered (duplicates).
+      // Fix: retry briefly, then fall back to the edge function's own payload.
+      Order? completeOrder;
+      for (var attempt = 0; attempt < 3 && completeOrder == null; attempt++) {
+        if (attempt > 0) {
+          await Future.delayed(Duration(milliseconds: 300 * attempt));
+        }
+        completeOrder = await getOrderById(orderId);
+      }
+      if (completeOrder != null) {
+        AppLogger.info('Order created successfully via Edge Function');
+        return completeOrder;
+      }
+
+      // Detail fetch still failed — build the order from the server response so
+      // the customer always lands on the success screen. The order exists.
+      AppLogger.warning(
+        'place-order succeeded (order $orderId) but detail fetch failed; '
+        'building order from the response payload so checkout completes.',
+      );
+      final o = Map<String, dynamic>.from(data['order'] as Map);
+      return Order.fromJson({
+        'id': o['id'],
+        'user_id': body['user_id'],
+        'restaurant_id': body['restaurant_id'],
+        'items': <Map<String, dynamic>>[],
+        'subtotal': o['subtotal'] ?? body['subtotal'] ?? 0,
+        'delivery_fee': o['delivery_fee'] ?? 0,
+        'total_amount': o['total_amount'] ?? body['total_amount'] ?? 0,
+        'status': o['status'] ?? 'pending',
+        'ordered_at':
+            o['ordered_at'] ?? DateTime.now().toUtc().toIso8601String(),
+        'receipt_number': o['receipt_number'],
+        'delivery_otp': o['delivery_otp'],
+        'is_pickup': o['is_pickup'] ?? false,
+      });
     } catch (e) {
       AppLogger.error('Error creating order via Edge Function: $e');
       rethrow;

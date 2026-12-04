@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +11,7 @@ import '../../models/ordering/master_order_model.dart';
 import '../../models/catalog/cart_recommendation_model.dart';
 import '../../services/catalog/catalog_cache.dart';
 import '../../services/food/restaurant_service.dart';
+import '../delivery/delivery_region_provider.dart';
 import '../../services/food/menu_service.dart';
 import '../../services/food/menu_category_service.dart';
 import '../../services/food/order_service.dart';
@@ -36,12 +38,22 @@ final conciergeScheduledAtProvider = StateProvider<DateTime?>((ref) => null);
 // order from. Watching rather than reading means changing your delivery address
 // re-runs the listings, which is what a customer expects to happen.
 final restaurantServiceProvider = Provider<RestaurantService>((ref) {
-  final address = ref.watch(selectedAddressProvider);
+  final userId = ref.watch(currentUserIdProvider);
   final user = ref.watch(currentUserProvider);
+  // Browse by the customer's DEFAULT delivery address (the one marked default),
+  // not the last-used one. Realtime — when they change which address is default
+  // the list re-runs for the new zone. Falls back to the account's own
+  // coordinates when no default address exists yet.
+  final address =
+      userId == null ? null : ref.watch(defaultAddressProvider(userId)).valueOrNull;
+  // Active delivery zones — when loaded, listings narrow to the customer's zone
+  // first, then the browse radius. Null until loaded → radius-only that once.
+  final regions = ref.watch(activeRegionsProvider).valueOrNull ?? const [];
   return RestaurantService(
     SupabaseConfig.client,
     originLat: address?.latitude ?? user?.latitude,
     originLng: address?.longitude ?? user?.longitude,
+    regions: regions,
   );
 });
 
@@ -50,8 +62,11 @@ final menuServiceProvider = Provider<MenuService>((ref) {
 });
 
 final menuCategoryServiceProvider = Provider<MenuCategoryService>((ref) {
-  final address = ref.watch(selectedAddressProvider);
+  final userId = ref.watch(currentUserIdProvider);
   final user = ref.watch(currentUserProvider);
+  // Same as restaurant browsing: measure from the DEFAULT delivery address.
+  final address =
+      userId == null ? null : ref.watch(defaultAddressProvider(userId)).valueOrNull;
   return MenuCategoryService(
     SupabaseConfig.client,
     originLat: address?.latitude ?? user?.latitude,
@@ -1003,6 +1018,45 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
     } catch (e) {
       AppLogger.error('Cart save error: $e');
     }
+    _scheduleServerSync();
+  }
+
+  // Mirror the cart to the server (customer_carts) so admins can see what a
+  // customer has in their cart even if they never check out. Debounced so rapid
+  // add/remove taps make one write.
+  Timer? _syncTimer;
+  void _scheduleServerSync() {
+    _syncTimer?.cancel();
+    _syncTimer = Timer(const Duration(milliseconds: 900), _syncCartToServer);
+  }
+
+  Future<void> _syncCartToServer() async {
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null) return;
+      if (state.isEmpty) {
+        await Supabase.instance.client
+            .from('customer_carts')
+            .delete()
+            .eq('user_id', user.id);
+        return;
+      }
+      await Supabase.instance.client.from('customer_carts').upsert({
+        'user_id': user.id,
+        'items': state.map((c) => c.toJson()).toList(),
+        'item_count': state.fold<int>(0, (s, c) => s + c.quantity),
+        'restaurant_id': currentRestaurantId,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'user_id');
+    } catch (e) {
+      AppLogger.error('Cart server sync error: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
   }
 
   /// Returns the restaurantId currently in the cart, or null if empty.

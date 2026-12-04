@@ -11,7 +11,16 @@
 declare const Deno: { env: { get(k: string): string | undefined }; serve(h:(r:Request)=>Response|Promise<Response>):void }
 // @ts-ignore
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8"
+// @ts-ignore: Deno URL import (pre-bundled — fast cold start)
+import { RtcTokenBuilder, RtcRole } from "https://esm.sh/agora-access-token@2.0.4"
 import { getProvider, getCallerId } from "../_shared/telephony.ts"
+import { getPstnProvider, getCallerId as getPstnCallerId } from "../_shared/agora_pstn.ts"
+
+const AGORA_APP_ID = Deno.env.get("AGORA_APP_ID") ?? ""
+const AGORA_CERT = Deno.env.get("AGORA_APP_CERTIFICATE") ?? ""
+const PROVIDER_MODE = (Deno.env.get("CALL_FALLBACK_PROVIDER") ?? "mock").toLowerCase()
+const RIDER_UID = 1
+const CUSTOMER_UID = 2
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? ""
 const SERVICE_KEY  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
@@ -67,7 +76,47 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, reason: "unavailable" }, 409)  // sanitized — no phone detail
   }
 
-  // 3. Start the driver leg via the provider (Twilio or mock).
+  // 3a. AGORA model: the rider is on Agora RTC in-app; create a private channel
+  //     + rider token and dial the CUSTOMER into that channel over PSTN. The
+  //     rider never gets a phone call and never sees the customer's number.
+  if (PROVIDER_MODE === "agora") {
+    const channel = "cf_online_" + fallbackId.replace(/-/g, "")
+    let riderToken = ""
+    if (AGORA_APP_ID && AGORA_CERT) {
+      const exp = Math.floor(Date.now() / 1000) + 3600
+      riderToken = RtcTokenBuilder.buildTokenWithUid(
+        AGORA_APP_ID, AGORA_CERT, channel, RIDER_UID, RtcRole.PUBLISHER, exp)
+    }
+    await admin.rpc("cf_set_status", { p_fallback_id: fallbackId,
+      p_expected_status: "requested", p_new_status: "dialing_customer" })
+
+    const pstn = getPstnProvider()
+    const leg = await pstn.dialCustomerIntoChannel({
+      fallbackId, channel, customerPhone: ph.customer_phone as string,
+      callerId: getPstnCallerId(), customerUid: CUSTOMER_UID, requirePress1: true,
+    })
+    if (!leg.ok) {
+      await admin.rpc("cf_set_status", { p_fallback_id: fallbackId,
+        p_expected_status: "dialing_customer", p_new_status: "failed",
+        p_failure_code: "provider_start_failed" })
+      return json({ ok: false, reason: "unavailable" }, 502)
+    }
+    // Mock advances to bridged so the UI states can be exercised (clearly mock).
+    if (pstn.isMock) {
+      await admin.rpc("cf_set_status", { p_fallback_id: fallbackId,
+        p_expected_status: "dialing_customer", p_new_status: "bridged" })
+    }
+    const { data: safeA } = await asUser.rpc("get_call_fallback_status", { p_fallback_id: fallbackId })
+    return json({
+      ok: true, fallback_id: fallbackId, mock: pstn.isMock, via: "agora_pstn",
+      status: safeA,
+      // Rider joins RTC with these; the customer is bridged in by the gateway.
+      agora: { app_id: AGORA_APP_ID, channel, uid: RIDER_UID, token: riderToken },
+    })
+  }
+
+  // 3b. TWILIO model (legacy): dial the driver's phone first, press-1, then
+  //     dial the customer. Start the driver leg via the provider (Twilio/mock).
   const provider = getProvider()
   const voiceUrl = `${SUPABASE_URL}/functions/v1/call-fallback-voice?fallback_id=${fallbackId}&leg=driver`
   const statusUrl = `${SUPABASE_URL}/functions/v1/call-fallback-voice?fallback_id=${fallbackId}&leg=status`

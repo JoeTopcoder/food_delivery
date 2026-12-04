@@ -295,6 +295,7 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
   final _valueCtrl = TextEditingController();
   final _minCtrl = TextEditingController();
   final _maxUsesCtrl = TextEditingController();
+  final _customerEmailCtrl = TextEditingController();
   String _type = 'percentage';
   DateTime? _expiresAt;
   bool _loading = false;
@@ -305,6 +306,7 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
     _valueCtrl.dispose();
     _minCtrl.dispose();
     _maxUsesCtrl.dispose();
+    _customerEmailCtrl.dispose();
     super.dispose();
   }
 
@@ -352,6 +354,19 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
                   ),
                   validator: (v) =>
                       (v == null || v.trim().isEmpty) ? 'Required' : null,
+                ),
+                const SizedBox(height: 12),
+                // Optional: lock this code to one customer (by email). Leave
+                // blank for a code anyone can use.
+                TextFormField(
+                  controller: _customerEmailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Assign to customer email (optional)',
+                    helperText: 'Leave blank for everyone',
+                    prefixIcon: Icon(Icons.person_outline),
+                    border: OutlineInputBorder(),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 // Type + Value row
@@ -527,6 +542,9 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
             ? int.tryParse(_maxUsesCtrl.text)
             : null,
         expiresAt: _expiresAt,
+        targetUserEmail: _customerEmailCtrl.text.trim().isEmpty
+            ? null
+            : _customerEmailCtrl.text.trim(),
       );
       widget.onSaved();
       if (mounted) Navigator.pop(context);

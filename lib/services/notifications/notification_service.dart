@@ -234,7 +234,7 @@ class NotificationService {
 
       // Initialize local notifications
       const androidSettings = AndroidInitializationSettings(
-        '@mipmap/ic_launcher',
+        '@drawable/ic_stat_notification',
       );
       const iosSettings = DarwinInitializationSettings(
         requestAlertPermission: false,
@@ -692,7 +692,10 @@ class NotificationService {
             playSound: true,
             sound: const RawResourceAndroidNotificationSound('order_alert'),
             enableVibration: true,
-            icon: '@mipmap/ic_launcher',
+            // Status-bar icon must be a flat white silhouette (alpha-only);
+            // the full-colour logo shows as the large icon in the expanded view.
+            icon: '@drawable/ic_stat_notification',
+            largeIcon: const DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
           ),
           iOS: const DarwinNotificationDetails(
             presentAlert: true,

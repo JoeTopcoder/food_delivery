@@ -4,8 +4,13 @@
 
 // @ts-ignore: Deno URL import
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-// @ts-ignore: Deno npm specifier
-import { RtcTokenBuilder, RtcRole } from 'npm:agora-access-token'
+// Use the pre-bundled esm.sh build, NOT `npm:agora-access-token`. The npm
+// specifier resolves a whole node module tree at cold-start boot, which took
+// ~11s on a cold function — long enough that the call tore down before the
+// token arrived, so it never joined the channel (silent call). esm.sh ships a
+// single pre-transpiled module that boots in a fraction of the time.
+// @ts-ignore: Deno URL import
+import { RtcTokenBuilder, RtcRole } from 'https://esm.sh/agora-access-token@2.0.4'
 
 const AGORA_APP_ID = Deno.env.get('AGORA_APP_ID') ?? ''
 const AGORA_APP_CERTIFICATE = Deno.env.get('AGORA_APP_CERTIFICATE') ?? ''

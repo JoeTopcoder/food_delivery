@@ -112,6 +112,8 @@ final serviceEnabledProvider = Provider.family<bool, String>((ref, key) {
       return AppConstants.serviceCarServiceEnabled;
     case 'gas':
       return AppConstants.serviceGasEnabled;
+    case 'pharmacy':
+      return AppConstants.servicePharmacyEnabled;
     default:
       return true;
   }

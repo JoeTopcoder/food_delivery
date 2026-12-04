@@ -117,6 +117,7 @@ class PromoService {
     double? minOrderAmount,
     int? maxUses,
     DateTime? expiresAt,
+    String? targetUserEmail,
   }) async {
     // Admin writes go through SECURITY DEFINER RPCs (gated by require_admin),
     // matching the rest of the admin app. A direct table insert is blocked by
@@ -128,6 +129,8 @@ class PromoService {
       'p_min_order_amount': minOrderAmount,
       'p_max_uses': maxUses,
       'p_expires_at': expiresAt?.toIso8601String(),
+      if (targetUserEmail != null && targetUserEmail.trim().isNotEmpty)
+        'p_target_user_email': targetUserEmail.trim(),
     });
   }
 

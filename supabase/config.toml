@@ -238,6 +238,11 @@ otp_expiry = 3600
 # subject = "You have been invited"
 # content_path = "./supabase/templates/invite.html"
 
+# HotBite-branded password reset email (was showing old "7Dash" branding).
+[auth.email.template.recovery]
+subject = "Reset your HotBite password"
+content_path = "./supabase/templates/recovery.html"
+
 # Uncomment to customize notification email template
 # [auth.email.notification.password_changed]
 # enabled = true

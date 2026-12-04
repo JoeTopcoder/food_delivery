@@ -679,8 +679,12 @@ class _WalletCard extends StatelessWidget {
     final balance = wallet?.balance ?? 0;
     final cashback = wallet?.cashbackBalance ?? 0;
     final reserved = wallet?.reservedBalance ?? 0;
-    // Show spendable balance (what the user can actually use right now).
-    final available = (balance + cashback - reserved).clamp(
+    final debt = wallet?.debtBalance ?? 0;
+    // Show spendable balance (what the user can actually use right now). The
+    // outstanding debt is subtracted — a customer who owes more than they hold
+    // has 0 available, not their raw balance (which will go toward the debt at
+    // checkout).
+    final available = (balance + cashback - reserved - debt).clamp(
       0.0,
       double.infinity,
     );
@@ -1386,7 +1390,17 @@ class _SavedCardTileState extends State<_SavedCardTile> {
                       if (isPending && card.timeRemaining != null) ...[
                         const SizedBox(height: 2),
                         Text(
-                          '${card.timeRemaining!.inMinutes} min to verify',
+                          () {
+                            final r = card.timeRemaining!;
+                            if (r.inHours >= 1) {
+                              final h = r.inHours;
+                              final m = r.inMinutes % 60;
+                              return m > 0
+                                  ? '${h}h ${m}m to verify'
+                                  : '${h}h to verify';
+                            }
+                            return '${r.inMinutes} min to verify';
+                          }(),
                           style: TextStyle(
                             fontSize: 11,
                             color: Colors.orange.shade700,
@@ -1504,7 +1518,7 @@ class _SavedCardTileState extends State<_SavedCardTile> {
                               ],
                               decoration: InputDecoration(
                                 prefixText: '${AppConstants.currencySymbol} ',
-                                hintText: 'e.g. 3.00',
+                                hintText: 'e.g. 250.00',
                                 filled: true,
                                 fillColor: isDark
                                     ? const Color(0xFF1F2937)

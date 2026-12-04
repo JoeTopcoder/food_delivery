@@ -122,6 +122,13 @@ class MenuItem {
   // day. Parsed manually in fromJson so the .g.dart does not need regenerating.
   @JsonKey(includeFromJson: false, includeToJson: false)
   final List<int> availableWeekdays;
+
+  /// Whether this item is offered today. Empty weekdays = every day.
+  /// Postgres DOW: Sun=0..Sat=6 (Dart weekday Mon=1..Sun=7 → % 7 gives that).
+  bool get isAvailableToday =>
+      availableWeekdays.isEmpty ||
+      availableWeekdays.contains(DateTime.now().weekday % 7);
+
   final String? unit; // e.g. 'lb', 'kg', 'each', 'pack'
   final String? brand;
   final String? weight; // e.g. '16 oz', '500g'

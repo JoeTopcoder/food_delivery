@@ -2,6 +2,22 @@
 String friendlyError(Object? error) {
   final msg = error.toString().toLowerCase();
 
+  // Blocked / suspended account (place-order returns code ACCOUNT_SUSPENDED).
+  if (msg.contains('account_suspended') ||
+      msg.contains('account is currently on hold') ||
+      msg.contains('account has been suspended')) {
+    return "Your account is currently on hold, so you can't place an order "
+        "right now. Please reach out to us at sales@thehotbite.com and we'll "
+        "be happy to help you get back ordering.";
+  }
+
+  // Cash restricted for this customer (place-order returns CASH_NOT_ALLOWED).
+  if (msg.contains('cash_not_allowed') ||
+      msg.contains("cash on delivery isn't available")) {
+    return "Cash on delivery isn't available for your account. Please pay by "
+        "card to place your order.";
+  }
+
   // Network / DNS
   if (msg.contains('socketexception') ||
       msg.contains('failed host lookup') ||
