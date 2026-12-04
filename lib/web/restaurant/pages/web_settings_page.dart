@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../screens/restaurant/home/restaurant_settings_screen.dart';
 
 /// Wraps the existing mobile settings screen inside the web layout.

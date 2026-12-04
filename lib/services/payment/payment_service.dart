@@ -1,3 +1,6 @@
+// flutter_stripe still takes package:flutter/material.dart types (not the
+// material_ui ones), so Stripe-facing values must use this legacy import.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_stripe/flutter_stripe.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -421,6 +424,11 @@ class PaymentService {
         merchantDisplayName: AppConstants.cardMerchantName,
         customerId: data['customerId'] as String?,
         customerEphemeralKeySecret: data['ephemeralKey'] as String?,
+        // The PaymentIntent is in USD (converted at the admin rate server-side),
+        // so Stripe's default button reads "Pay US$…". Show the JMD total the
+        // customer saw at checkout instead.
+        primaryButtonLabel:
+            'Pay ${AppConstants.currencySymbol}${jmdAmount.toStringAsFixed(2)}',
       ),
     );
     await Stripe.instance.presentPaymentSheet();

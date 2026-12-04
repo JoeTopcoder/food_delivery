@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../screens/restaurant/menu/grocery_management_screen.dart';
 
 /// Wraps the existing grocery management screen inside the web layout.

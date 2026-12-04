@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio/just_audio.dart';
 import '../../models/comms/chat_model.dart';
 import '../../models/ordering/order_model.dart';
 import '../../models/catalog/restaurant_model.dart';
@@ -53,6 +54,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
   int _seconds = 0;
   Timer? _durationTimer;
   Timer? _ringTimer;
+  AudioPlayer? _ringPlayer;
+  // Pending ringtone teardown. On iOS the native channel must be the only thing
+  // touching AVAudioSession during the call (see AgoraService.init), so call
+  // audio activation waits for the ringtone player to fully stop first.
+  Future<void>? _ringtoneStopping;
 
   // ── Audio controls ─────────────────────────────────────────────────────────
   bool _isMuted = false;
@@ -172,6 +178,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
     NotificationService.onCallCancelled = null;
     _durationTimer?.cancel();
     _ringTimer?.cancel();
+    _disposeRingtone();
     _remoteLeftTimer?.cancel();
     _connectTimeoutTimer?.cancel();
     _fallback.dispose();
@@ -512,6 +519,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
   Future<void> _activateIosAudio() async {
     if (!Platform.isIOS) return;
+    // Never reconfigure the session while the ringtone player is still
+    // releasing it — concurrent session mutation is what crashed Agora.
+    final stopping = _ringtoneStopping;
+    if (stopping != null) {
+      await stopping.timeout(const Duration(seconds: 2), onTimeout: () {});
+    }
     try {
       await _callAudioChannel.invokeMethod('activate', {'speaker': _isSpeaker});
     } catch (_) {/* best-effort */}
@@ -840,8 +853,54 @@ class _CallScreenState extends ConsumerState<CallScreen>
   }
 
   // ── Ringing helpers ────────────────────────────────────────────────────────
+  // Role-based ringtone for the receiver (same sounds Android plays natively).
+  String get _ringtoneAsset {
+    switch (widget.callerRole) {
+      case 'driver':
+        return 'assets/sounds/hotbite_ring_driver.mp3';
+      case 'restaurant':
+        return 'assets/sounds/hotbite_ring_restaurant.mp3';
+      case 'customer':
+        return 'assets/sounds/hotbite_ring_customer.mp3';
+      default:
+        return 'assets/sounds/call_ringtone.wav';
+    }
+  }
+
+  Future<void> _playRingtone() async {
+    // Only the receiver hears a ringtone, and never after answering on CallKit.
+    if (widget.isCaller || widget.autoAccept) return;
+    final player = AudioPlayer();
+    _ringPlayer = player;
+    try {
+      await player.setAsset(_ringtoneAsset);
+      await player.setLoopMode(LoopMode.one);
+      // Ringing may have stopped (answered/declined) while the asset loaded.
+      if (_ringPlayer != player || _callStatus != CallStatus.ringing) {
+        await player.dispose();
+        return;
+      }
+      // Not awaited: play() completes only when playback stops.
+      unawaited(player.play());
+    } catch (e) {
+      if (kDebugMode) debugPrint('Ringtone failed: $e');
+    }
+  }
+
+  void _disposeRingtone() {
+    final player = _ringPlayer;
+    _ringPlayer = null;
+    if (player != null) {
+      _ringtoneStopping = player
+          .stop()
+          .whenComplete(player.dispose)
+          .catchError((Object _) {});
+    }
+  }
+
   void _startRinging() {
     _pulseCtrl.repeat(reverse: true);
+    _playRingtone();
     HapticFeedback.mediumImpact();
     _ringTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (_callStatus == CallStatus.ringing && mounted) {
@@ -863,6 +922,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
   void _stopRinging() {
     _ringTimer?.cancel();
     _ringTimer = null;
+    _disposeRingtone();
     _pulseCtrl
       ..stop()
       ..reset();
@@ -1217,10 +1277,30 @@ class _CallScreenState extends ConsumerState<CallScreen>
     }
 
     if (hasFailed) {
-      return Text(
-        'Connection failed',
-        style: const TextStyle(color: Color(0xFFEF4444), fontSize: 13),
-        textAlign: TextAlign.center,
+      // Show the actual stage that failed under the headline — a bare
+      // "Connection failed" made field reports impossible to diagnose.
+      final reason = _stageError!;
+      final detail = reason == 'Microphone permission denied'
+          ? 'Microphone access is off. Turn it on in Settings › HotBite › Microphone.'
+          : reason;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text(
+            'Connection failed',
+            style: TextStyle(color: Color(0xFFEF4444), fontSize: 13),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            detail,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontSize: 12,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
       );
     }
 

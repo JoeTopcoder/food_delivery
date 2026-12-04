@@ -36,11 +36,65 @@ target 'Runner' do
   end
 end
 
+# SwiftyTesseract 3.1.3 (pulled in by flutter_tesseract_ocr) vendors libtesseract
+# 0.1.0, which has no arm64 iOS-simulator slice, so the app cannot build for any
+# simulator on Apple Silicon. libtesseract 0.2.0 (same upstream project) has
+# identical headers/modulemap and adds ios-arm64_x86_64-simulator. Swap it in
+# before CocoaPods generates the xcframework copy scripts. Cached outside the
+# repo (414 MB unpacked); the zip is verified against a pinned SHA-256.
+LIBTESSERACT_VERSION = '0.2.0'
+LIBTESSERACT_SHA256 = 'cc42f3424047adc7064e6bb67d5039385629ee42199fcbb0553f57f1110d8c90'
+
+pre_install do |installer|
+  require 'fileutils'
+  vendored = File.join(installer.sandbox.root, 'SwiftyTesseract', 'SwiftyTesseract', 'libtesseract.xcframework')
+  next unless File.directory?(vendored)
+  next if File.directory?(File.join(vendored, 'ios-arm64_x86_64-simulator'))
+
+  cache = File.expand_path("~/Library/Caches/sevendash/libtesseract-#{LIBTESSERACT_VERSION}")
+  cached_fw = File.join(cache, 'libtesseract.xcframework')
+  unless File.directory?(cached_fw)
+    FileUtils.mkdir_p(cache)
+    zip = File.join(cache, 'libtesseract.xcframework.zip')
+    url = "https://github.com/SwiftyTesseract/libtesseract/releases/download/#{LIBTESSERACT_VERSION}/libtesseract-#{LIBTESSERACT_VERSION}.xcframework.zip"
+    Pod::UI.puts "Downloading libtesseract #{LIBTESSERACT_VERSION} (arm64 simulator support)..."
+    system('curl', '-fsSL', '-o', zip, url) or raise "libtesseract download failed: #{url}"
+    actual = `shasum -a 256 "#{zip}"`.split.first
+    raise "libtesseract checksum mismatch (got #{actual})" unless actual == LIBTESSERACT_SHA256
+    system('unzip', '-q', '-o', zip, '-d', cache) or raise 'libtesseract unzip failed'
+    File.delete(zip)
+  end
+
+  FileUtils.rm_rf(vendored)
+  FileUtils.cp_r(cached_fw, vendored)
+  Pod::UI.puts "Using libtesseract #{LIBTESSERACT_VERSION} for SwiftyTesseract"
+end
+
 post_install do |installer|
+  # SwiftyTesseract's podspec excludes arm64 simulators (pod_target_xcconfig and
+  # user_target_xcconfig) because of libtesseract 0.1.0. With 0.2.0 swapped in
+  # above, lift that exclusion — otherwise Flutter disables arm64 simulators
+  # app-wide and Xcode 26 (no Rosetta simulators) has no destination at all.
+  tess_sim = File.join(installer.sandbox.root, 'SwiftyTesseract', 'SwiftyTesseract',
+                       'libtesseract.xcframework', 'ios-arm64_x86_64-simulator')
+  if File.directory?(tess_sim)
+    sim_key = 'EXCLUDED_ARCHS[sdk=iphonesimulator*]'
+    installer.aggregate_targets.each do |aggregate|
+      aggregate.xcconfigs.each do |config_name, xcconfig|
+        next unless xcconfig.attributes[sim_key].to_s.include?('arm64')
+        xcconfig.attributes.delete(sim_key)
+        xcconfig.save_as(aggregate.xcconfig_path(config_name))
+      end
+    end
+  end
+
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+      if target.name == 'SwiftyTesseract' && File.directory?(tess_sim)
+        config.build_settings['EXCLUDED_ARCHS[sdk=iphonesimulator*]'] = 'i386'
+      end
     end
   end
 end

@@ -3,7 +3,7 @@
 import '../../../utils/est_datetime.dart';
 import 'dart:async';
 import 'dart:math' show max;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../providers/admin/analytics_provider.dart';
@@ -33,7 +33,11 @@ class _AdminAnalyticsScreenState extends ConsumerState<AdminAnalyticsScreen> {
     // Live data: recompute today's metrics on open and every 15s, so the charts
     // (DAU trend / top restaurants, which read the daily_metrics aggregate) are
     // up to date rather than stale until a manual refresh.
-    _pollRefresh();
+    // Deferred: touching `ref` synchronously in initState asserts on Flutter
+    // 3.50 (inherited-widget lookup before initState completes).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _pollRefresh();
+    });
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) => _pollRefresh());
   }
 
@@ -166,7 +170,9 @@ class _AdminAnalyticsScreenState extends ConsumerState<AdminAnalyticsScreen> {
 
             // ── Top Restaurants ──────────────────────────────────────
             _SectionCard(
-              title: 'Top Restaurants (30d)',
+              // Revenue = restaurant's meal cost, not the customer's total
+              // (see migration 20261122120000_top_restaurants_by_meal_cost).
+              title: 'Top Restaurants (30d) · by meal cost',
               child: topAsync.when(
                 data: (rows) => rows.isEmpty
                     ? const _EmptyState(label: 'No data yet')

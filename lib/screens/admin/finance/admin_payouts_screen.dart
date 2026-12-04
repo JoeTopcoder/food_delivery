@@ -1,5 +1,5 @@
 import '../../../utils/est_datetime.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../utils/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -182,12 +182,20 @@ class _PayoutCardState extends ConsumerState<_PayoutCard> {
   }
 
   Future<void> _loadStripeAccountStatus() async {
-    final row = await Supabase.instance.client
-        .from('stripe_connected_accounts')
-        .select('onboarding_status, payouts_enabled')
-        .eq('user_id', widget.payout.requesterId)
-        .eq('role', 'driver')
-        .maybeSingle();
+    final Map<String, dynamic>? row;
+    try {
+      row = await Supabase.instance.client
+          .from('stripe_connected_accounts')
+          .select('onboarding_status, payouts_enabled')
+          .eq('user_id', widget.payout.requesterId)
+          .eq('role', 'driver')
+          .maybeSingle();
+    } catch (e) {
+      // Network/RLS failure: leave _hasStripeAccount false rather than
+      // surfacing an uncaught async error from initState.
+      debugPrint('Stripe account status lookup failed: $e');
+      return;
+    }
     if (mounted) {
       setState(() {
         _hasStripeAccount = row != null &&

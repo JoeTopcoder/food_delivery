@@ -1,6 +1,6 @@
 // Admin rides screen uses private Supabase providers that cannot be overridden
 // externally. These tests verify structural rendering only.
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:food_driver/modules/rides/screens/admin/admin_rides_screen.dart';
 import '../helpers/admin_test_helpers.dart';

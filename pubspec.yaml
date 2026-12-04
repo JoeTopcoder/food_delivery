@@ -127,6 +127,8 @@ dependencies:
   # Student ID verification: on-device Tesseract OCR (self-hosted, no third
   # party). Approval is still decided server-side; this only extracts text.
   flutter_tesseract_ocr: ^0.4.31
+  material_ui: ^1.11.1
+  cupertino_ui: ^1.1.7
 
 dev_dependencies:
   flutter_test:
@@ -188,6 +190,9 @@ flutter:
     - assets/images/roles/
     # Cold-start splash background video.
     - assets/video/splash_bg.mp4
+    # Role-based incoming-call ringtones played by the in-app call screen
+    # (copies of android/app/src/main/res/raw/, which only Android can use).
+    - assets/sounds/
     - assets/audio/order_alert.wav
 
   # To add custom fonts to your application, add a fonts section here,

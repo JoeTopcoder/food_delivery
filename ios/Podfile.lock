@@ -6,21 +6,24 @@ PODS:
     - Flutter
   - flutter_credit_card (0.0.1):
     - Flutter
+  - flutter_tesseract_ocr (0.3.4):
+    - Flutter
+    - SwiftyTesseract
   - flutter_tts (0.0.1):
     - Flutter
-  - permission_handler_apple (9.3.0):
-    - Flutter
+  - SwiftyTesseract (3.1.3)
 
 DEPENDENCIES:
   - Flutter (from `Flutter`)
   - flutter_callkit_incoming (from `.symlinks/plugins/flutter_callkit_incoming/ios`)
   - flutter_credit_card (from `.symlinks/plugins/flutter_credit_card/ios`)
+  - flutter_tesseract_ocr (from `.symlinks/plugins/flutter_tesseract_ocr/ios`)
   - flutter_tts (from `.symlinks/plugins/flutter_tts/ios`)
-  - permission_handler_apple (from `.symlinks/plugins/permission_handler_apple/ios`)
 
 SPEC REPOS:
   trunk:
     - CryptoSwift
+    - SwiftyTesseract
 
 EXTERNAL SOURCES:
   Flutter:
@@ -29,19 +32,20 @@ EXTERNAL SOURCES:
     :path: ".symlinks/plugins/flutter_callkit_incoming/ios"
   flutter_credit_card:
     :path: ".symlinks/plugins/flutter_credit_card/ios"
+  flutter_tesseract_ocr:
+    :path: ".symlinks/plugins/flutter_tesseract_ocr/ios"
   flutter_tts:
     :path: ".symlinks/plugins/flutter_tts/ios"
-  permission_handler_apple:
-    :path: ".symlinks/plugins/permission_handler_apple/ios"
 
 SPEC CHECKSUMS:
   CryptoSwift: e2e7776512f250e66205955da748e7a4e4abffe0
-  Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
+  Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
   flutter_callkit_incoming: cb8138af67cda6dd981f7101a5d709003af21502
   flutter_credit_card: 75489579678755891ccb1ddcc13415defcea4f01
+  flutter_tesseract_ocr: fffe5de044967e12d184feaded7fabfb546b6042
   flutter_tts: 35ac3c7d42412733e795ea96ad2d7e05d0a75113
-  permission_handler_apple: 4ed2196e43d0651e8ff7ca3483a069d469701f2d
+  SwiftyTesseract: 1f3d96668ae92dc2208d9842c8a59bea9fad2cbb
 
-PODFILE CHECKSUM: 4b015915ec662986b54bf30ab778da63f7dda016
+PODFILE CHECKSUM: f067d529c76c4fb0c9486687e7205ef1812d719a
 
-COCOAPODS: 1.16.2
+COCOAPODS: 1.17.0

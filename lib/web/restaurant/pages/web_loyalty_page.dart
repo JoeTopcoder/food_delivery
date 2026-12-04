@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../screens/restaurant/marketing/restaurant_loyalty_screen.dart';
 
 /// Wraps the existing loyalty screen inside the web layout.

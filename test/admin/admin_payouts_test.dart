@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:food_driver/screens/admin/finance/admin_payouts_screen.dart';
@@ -6,6 +6,10 @@ import 'package:food_driver/providers/money/payout_provider.dart';
 import '../helpers/admin_test_helpers.dart';
 
 void main() {
+  // _PayoutCardState.initState() queries Supabase.instance directly for
+  // driver payouts (Stripe account status), so a client must exist.
+  setUpAll(setupTestSupabase);
+
   List<Override> payoutsOverrides() => [
     allPayoutsProvider.overrideWith((ref) async => mockPayouts()),
   ];

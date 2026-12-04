@@ -2,7 +2,7 @@
 
 import '../../../utils/est_datetime.dart';
 import 'dart:async' show unawaited;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_stripe/flutter_stripe.dart' show StripeException;
@@ -96,6 +96,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
   final _paymentEmailCtrl = TextEditingController();
   final _paymentPhoneCtrl = TextEditingController();
   final _cvcCtrl = TextEditingController();
+
+  // Saved cards: at most [_maxVisibleSavedCards] are shown at once; more scroll.
+  // The tile height depends on the device's text scale, so the first tile is
+  // measured after layout ([_savedCardExtent], including its 8px gap).
+  static const _maxVisibleSavedCards = 4;
+  final _firstSavedCardKey = GlobalKey();
+  final _savedCardsScrollCtrl = ScrollController();
+  double? _savedCardExtent;
   String _selectedPayment = 'stripe';
   SavedCard? _selectedSavedCard;
   bool _agreeToTerms = false;
@@ -331,6 +339,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
     _paymentEmailCtrl.dispose();
     _paymentPhoneCtrl.dispose();
     _cvcCtrl.dispose();
+    _savedCardsScrollCtrl.dispose();
     _customTipCtrl.dispose();
     super.dispose();
   }
@@ -1082,21 +1091,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                           ],
                         ),
                       ),
-                      // Cash is hidden for customers an admin has restricted to
-                      // card-only (users.cash_disabled); place-order also enforces
-                      // this server-side.
-                      if (!(ref.watch(cashDisabledProvider).valueOrNull ?? false)) ...[
-                        const SizedBox(height: 6),
-                        _PaymentTile(
-                          icon: Icons.payments_rounded,
-                          label: 'Cash on Delivery',
-                          subtitle: 'Pay with cash when your order arrives',
-                          selected: _selectedPayment == 'cash',
-                          onTap: () => setState(() => _selectedPayment = 'cash'),
-                        ),
-                      ],
+                      // Saved cards sit directly under the Card tile (above
+                      // Cash on Delivery) so they read as part of that option.
                       if (_selectedPayment == 'stripe') ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 8),
                         // ── Saved Cards (verified only) ──
                         if (savedCardsAsync != null)
                           savedCardsAsync.when(
@@ -1210,11 +1208,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                   ],
                                 );
                               }
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  ...verifiedCards.map(
-                                    (card) => Padding(
+                              final cardTiles = verifiedCards.asMap().entries.map(
+                                    (entry) {
+                                    final card = entry.value;
+                                    return Padding(
+                                      key: entry.key == 0
+                                          ? _firstSavedCardKey
+                                          : null,
                                       padding: const EdgeInsets.only(bottom: 8),
                                       child: _SavedCardTile(
                                         card: card,
@@ -1278,8 +1278,67 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                           }
                                         },
                                       ),
+                                    );
+                                  }).toList();
+
+                              Widget cardList;
+                              if (cardTiles.length <= _maxVisibleSavedCards) {
+                                cardList = Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: cardTiles,
+                                );
+                              } else {
+                                // Measure one tile after layout, then cap the
+                                // list at exactly 4 tiles tall; the rest scroll.
+                                WidgetsBinding.instance
+                                    .addPostFrameCallback((_) {
+                                  final h = _firstSavedCardKey.currentContext
+                                      ?.size
+                                      ?.height;
+                                  if (mounted &&
+                                      h != null &&
+                                      h > 0 &&
+                                      h != _savedCardExtent) {
+                                    setState(() => _savedCardExtent = h);
+                                  }
+                                });
+                                cardList = ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: (_savedCardExtent ?? 64) *
+                                        _maxVisibleSavedCards,
+                                  ),
+                                  child: Scrollbar(
+                                    controller: _savedCardsScrollCtrl,
+                                    thumbVisibility: true,
+                                    child: SingleChildScrollView(
+                                      controller: _savedCardsScrollCtrl,
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: cardTiles,
+                                      ),
                                     ),
                                   ),
+                                );
+                              }
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  cardList,
+                                  if (cardTiles.length > _maxVisibleSavedCards)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Text(
+                                        'Scroll to see all ${cardTiles.length} cards',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
                                   pendingSection,
                                 ],
                               );
@@ -1288,6 +1347,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                         // (CVC entry removed — the user enters card details
                         // on the secure Lunipay "Pay with Card" page after
                         // tapping Pay Now.)
+                      ],
+                      // Cash is hidden for customers an admin has restricted to
+                      // card-only (users.cash_disabled); place-order also enforces
+                      // this server-side.
+                      if (!(ref.watch(cashDisabledProvider).valueOrNull ?? false)) ...[
+                        const SizedBox(height: 6),
+                        _PaymentTile(
+                          icon: Icons.payments_rounded,
+                          label: 'Cash on Delivery',
+                          subtitle: 'Pay with cash when your order arrives',
+                          selected: _selectedPayment == 'cash',
+                          onTap: () => setState(() => _selectedPayment = 'cash'),
+                        ),
                       ],
                     ],
                   ),
@@ -2331,12 +2403,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
       // Sponsored: employee pays the food-only total the caller computed (the
       // place-order edge function also re-derives this server-side); the server
       // breakdown would re-add delivery/service, so bypass it here.
+      // The breakdown doesn't know about Priority Delivery either. place-order
+      // treats total_amount as already containing the client's priority fee
+      // (it swaps it for the authoritative one), so it must be included here —
+      // otherwise the priority fee is never charged on any payment method.
       final verifiedTotal = sponsoredOrder
           ? total
           : (serverDeliveryFee == verifiedDeliveryFee
                   ? serverTotal
                   : serverTotal - serverDeliveryFee + verifiedDeliveryFee) +
-              peakFee;
+              peakFee +
+              priorityFee;
 
       final orderItems = cart
           .map(
@@ -2439,12 +2516,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
       // PaymentIntent id is handed to place-order, which only verifies it.
       String? cardPaymentIntentId;
       if (_selectedPayment == 'stripe' && savedCardPmId != null) {
+        // Charge exactly what the Pay Now button showed (grandTotal = order
+        // total + any outstanding balance). The debt is cleared
+        // (checkout_clear_debt_direct) once the order exists, so it is
+        // collected in this same charge.
+        final cardChargeTotal = grandTotal;
         try {
           cardPaymentIntentId = await ref
               .read(paymentServiceProvider)
               .payOrderWithSavedCardCvc(
                 orderId: 'pre_${DateTime.now().millisecondsSinceEpoch}',
-                jmdAmount: verifiedTotal,
+                jmdAmount: cardChargeTotal,
                 paymentMethodId: savedCardPmId,
               );
         } on StripeException catch (e) {
@@ -2474,7 +2556,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
         deliveryFee: verifiedDeliveryFee,
         taxAmount: verifiedTax,
         discount: verifiedDiscount,
-        totalAmount: verifiedTotal,
+        // Card: record the order at the amount actually charged (the Pay Now
+        // total, excluding the outstanding balance, which is cleared
+        // separately) so the order and the card charge agree.
+        totalAmount: _selectedPayment == 'stripe' ? total : verifiedTotal,
         deliveryAddress: isPickup
             ? (restaurantObj?.name ?? 'Pickup')
             : deliveryAddress,

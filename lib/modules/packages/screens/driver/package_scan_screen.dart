@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Barcode scan screen — uses the camera via mobile_scanner.
 /// Falls back to manual entry if the package is unavailable.

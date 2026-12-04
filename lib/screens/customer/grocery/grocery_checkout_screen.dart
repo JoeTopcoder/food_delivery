@@ -1,8 +1,9 @@
 // ignore_for_file: use_build_context_synchronously
 
 import '../../../utils/est_datetime.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_stripe/flutter_stripe.dart' show StripeException;
 import 'package:intl/intl.dart';
 import '../../../config/app_constants.dart';
 import '../../../core/utils/responsive.dart';
@@ -49,6 +50,14 @@ class _GroceryCheckoutScreenState extends ConsumerState<GroceryCheckoutScreen>
   final _paymentEmailCtrl = TextEditingController();
   final _paymentPhoneCtrl = TextEditingController();
   final _cvcCtrl = TextEditingController();
+
+  // Saved cards: at most [_maxVisibleSavedCards] are shown at once; more scroll.
+  // The tile height depends on the device's text scale, so the first tile is
+  // measured after layout ([_savedCardExtent], including its 8px gap).
+  static const _maxVisibleSavedCards = 4;
+  final _firstSavedCardKey = GlobalKey();
+  final _savedCardsScrollCtrl = ScrollController();
+  double? _savedCardExtent;
   String _selectedPayment = 'stripe';
   SavedCard? _selectedSavedCard;
   bool _agreeToTerms = false;
@@ -71,6 +80,7 @@ class _GroceryCheckoutScreenState extends ConsumerState<GroceryCheckoutScreen>
     _paymentEmailCtrl.dispose();
     _paymentPhoneCtrl.dispose();
     _cvcCtrl.dispose();
+    _savedCardsScrollCtrl.dispose();
     _customTipCtrl.dispose();
     super.dispose();
   }
@@ -577,16 +587,10 @@ class _GroceryCheckoutScreenState extends ConsumerState<GroceryCheckoutScreen>
                           ],
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      _PaymentTile(
-                        icon: Icons.payments_rounded,
-                        label: 'Cash on Delivery',
-                        subtitle: 'Pay with cash when your order arrives',
-                        selected: _selectedPayment == 'cash',
-                        onTap: () => setState(() => _selectedPayment = 'cash'),
-                      ),
+                      // Saved cards sit directly under the Card tile (above
+                      // Cash on Delivery) so they read as part of that option.
                       if (_selectedPayment == 'stripe') ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 8),
                         if (savedCardsAsync != null)
                           savedCardsAsync.when(
                             loading: () => const AppLoadingIndicator(),
@@ -637,11 +641,13 @@ class _GroceryCheckoutScreenState extends ConsumerState<GroceryCheckoutScreen>
                                   ),
                                 );
                               }
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  ...verified.map(
-                                    (card) => Padding(
+                              final cardTiles = verified.asMap().entries.map(
+                                    (entry) {
+                                    final card = entry.value;
+                                    return Padding(
+                                      key: entry.key == 0
+                                          ? _firstSavedCardKey
+                                          : null,
                                       padding: const EdgeInsets.only(bottom: 8),
                                       child: _SavedCardTile(
                                         card: card,
@@ -703,6 +709,61 @@ class _GroceryCheckoutScreenState extends ConsumerState<GroceryCheckoutScreen>
                                           }
                                         },
                                       ),
+                                    );
+                                  }).toList();
+
+                              if (cardTiles.length <= _maxVisibleSavedCards) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: cardTiles,
+                                );
+                              }
+                              // Measure one tile after layout, then cap the
+                              // list at exactly 4 tiles tall; the rest scroll.
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                final h = _firstSavedCardKey.currentContext
+                                    ?.size
+                                    ?.height;
+                                if (mounted &&
+                                    h != null &&
+                                    h > 0 &&
+                                    h != _savedCardExtent) {
+                                  setState(() => _savedCardExtent = h);
+                                }
+                              });
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight: (_savedCardExtent ?? 64) *
+                                          _maxVisibleSavedCards,
+                                    ),
+                                    child: Scrollbar(
+                                      controller: _savedCardsScrollCtrl,
+                                      thumbVisibility: true,
+                                      child: SingleChildScrollView(
+                                        controller: _savedCardsScrollCtrl,
+                                        padding:
+                                            const EdgeInsets.only(right: 8),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: cardTiles,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: Text(
+                                      'Scroll to see all ${cardTiles.length} cards',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurfaceVariant,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -710,6 +771,14 @@ class _GroceryCheckoutScreenState extends ConsumerState<GroceryCheckoutScreen>
                             },
                           ),
                       ],
+                      const SizedBox(height: 6),
+                      _PaymentTile(
+                        icon: Icons.payments_rounded,
+                        label: 'Cash on Delivery',
+                        subtitle: 'Pay with cash when your order arrives',
+                        selected: _selectedPayment == 'cash',
+                        onTap: () => setState(() => _selectedPayment = 'cash'),
+                      ),
                     ],
                   ),
                 ),
@@ -1439,16 +1508,32 @@ class _GroceryCheckoutScreenState extends ConsumerState<GroceryCheckoutScreen>
       final appliedPromo = ref.read(appliedPromoProvider);
       final redeemPts = ref.read(redeemPointsProvider);
 
-      // ── Card: pre-charge the full total BEFORE creating any order rows ─────
-      // Each store's edge function verifies this PaymentIntent ID before
-      // inserting its order row — payment failure cannot leave ghost orders.
+      // ── Card: charge the full total BEFORE creating any order rows ─────────
+      // Same as food checkout: the Stripe Payment Sheet re-collects the CVC
+      // for the saved card and confirms the charge for exactly the Pay Now
+      // total. Each store's edge function verifies this PaymentIntent ID
+      // before inserting its order row — payment failure cannot leave ghost
+      // orders.
       String? savedCardPaymentIntentId;
       if (_selectedPayment == 'stripe' && savedCardPmId != null) {
         final paymentService = ref.read(paymentServiceProvider);
-        savedCardPaymentIntentId = await paymentService.preChargeForOrders(
-          amount: grandTotal,
-          paymentMethodId: savedCardPmId,
-        );
+        try {
+          savedCardPaymentIntentId =
+              await paymentService.payOrderWithSavedCardCvc(
+            orderId: 'pre_${DateTime.now().millisecondsSinceEpoch}',
+            jmdAmount: grandTotal,
+            paymentMethodId: savedCardPmId,
+          );
+        } on StripeException catch (e) {
+          // Sheet cancelled or card declined — nothing was charged.
+          if (mounted) {
+            AppSnackbar.error(
+              context,
+              e.error.localizedMessage ?? 'Payment was not completed.',
+            );
+          }
+          return; // `finally` below resets the Pay Now spinner.
+        }
       }
 
       // Group items by store

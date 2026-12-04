@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../models/catalog/restaurant_model.dart';
 import '../../utils/app_theme.dart';
 import '../common/app_cached_image.dart';

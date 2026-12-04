@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Full-screen, pinch-to-zoom image viewer. Tap the backdrop or the ✕ to close;
 /// double-tap to zoom. Opened via [FullScreenImage.show].

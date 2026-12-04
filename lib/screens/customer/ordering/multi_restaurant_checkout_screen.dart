@@ -1,7 +1,11 @@
 // ignore_for_file: use_build_context_synchronously
 
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+// flutter_stripe still takes package:flutter/material.dart types (not the
+// material_ui ones), so Stripe-facing values must use this legacy import.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as legacy show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
 import 'package:intl/intl.dart';
@@ -284,7 +288,7 @@ class _MultiRestaurantCheckoutScreenState
               customerId: session.customerId,
               customerEphemeralKeySecret: session.ephemeralKey,
               merchantDisplayName: AppConstants.appName,
-              style: ThemeMode.system,
+              style: legacy.ThemeMode.system,
             ),
           );
 

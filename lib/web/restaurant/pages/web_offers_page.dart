@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../../../screens/restaurant/marketing/restaurant_offer_screen.dart';
 
 class WebOffersPage extends StatelessWidget {

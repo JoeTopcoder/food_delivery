@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Responsive design utilities for the HotBite app.
 /// Provides breakpoints, spacing, and adaptive values across all device sizes.

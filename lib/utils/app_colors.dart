@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Named color constants for brand/accent colors that should NOT be
 /// theme-adapted (they remain the same in both light and dark mode).

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import '../../widgets/driver/driver_order_alert.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -298,6 +298,30 @@ class NotificationService {
             );
             break;
           case Event.actionCallDecline:
+            // Declining on the CallKit / call notification only dismissed it
+            // locally — the caller kept ringing until timeout. Mark the call
+            // declined (only while still ringing, so a race with an answer on
+            // another path can't flip an accepted call).
+            final declineExtra =
+                event.body['extra'] as Map<dynamic, dynamic>? ?? const {};
+            final declinedId =
+                (declineExtra['call_id'] ?? event.body['id'])?.toString();
+            if (declinedId != null && declinedId.isNotEmpty) {
+              Supabase.instance.client
+                  .from('calls')
+                  .update({
+                    'status': 'declined',
+                    'ended_at': DateTime.now().toUtc().toIso8601String(),
+                    'agora_token': null,
+                  })
+                  .eq('id', declinedId)
+                  .eq('status', 'ringing')
+                  .then((_) {}, onError: (Object e) {
+                    AppLogger.error('Error marking call declined: $e');
+                  });
+            }
+            FlutterCallkitIncoming.endAllCalls();
+            break;
           case Event.actionCallEnded:
             FlutterCallkitIncoming.endAllCalls();
             break;
@@ -457,6 +481,18 @@ class NotificationService {
     // permission denied), but we still record the device platform.
     final token = await getFCMToken();
     await _saveTokenToSupabase(token);
+
+    // iOS: the VoIP token is also needed for CallKit ringing. initialize() runs
+    // before login, when _saveVoipToken can't write (no user yet), so a fresh
+    // sign-in would otherwise leave users.voip_token empty until next launch.
+    if (!kIsWeb && Platform.isIOS) {
+      try {
+        final voip = await FlutterCallkitIncoming.getDevicePushTokenVoIP();
+        if (voip is String && voip.isNotEmpty) await _saveVoipToken(voip);
+      } catch (e) {
+        AppLogger.error('Error reading VoIP token: $e');
+      }
+    }
   }
 
   /// The platform this app instance is running on, for the admin customer view.

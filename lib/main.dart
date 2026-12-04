@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
 import 'dart:ui' show PlatformDispatcher;
 import 'package:app_tracking_transparency/app_tracking_transparency.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -263,6 +263,16 @@ import 'screens/customer/host_rewards/host_referral_scan_screen.dart';
 import 'screens/host/host_dashboard_screen.dart';
 import 'providers/platform/feature_providers.dart';
 import 'firebase_options.dart';
+
+/// Entrypoint for the headless engine iOS starts when a VoIP push wakes a killed
+/// app with no UI (see AppDelegate.ensureCallkitPlugin). That engine exists only
+/// to host the CallKit plugin so the call can ring; it must NOT boot the app
+/// (Supabase, Firebase, UI) — the normal [main] engine does that once the user
+/// answers and the UI scene connects.
+@pragma('vm:entry-point')
+void voipBackgroundMain() {
+  WidgetsFlutterBinding.ensureInitialized();
+}
 
 void main() {
   runZonedGuarded(
