@@ -33,7 +33,11 @@ class _AdminAnalyticsScreenState extends ConsumerState<AdminAnalyticsScreen> {
     // Live data: recompute today's metrics on open and every 15s, so the charts
     // (DAU trend / top restaurants, which read the daily_metrics aggregate) are
     // up to date rather than stale until a manual refresh.
-    _pollRefresh();
+    // Deferred: touching `ref` synchronously in initState asserts on Flutter
+    // 3.50 (inherited-widget lookup before initState completes).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _pollRefresh();
+    });
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) => _pollRefresh());
   }
 
