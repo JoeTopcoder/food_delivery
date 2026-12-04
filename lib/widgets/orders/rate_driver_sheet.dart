@@ -6,6 +6,7 @@ import '../../providers/auth_user/user_provider.dart';
 import '../../providers/money/payment_provider.dart';
 import '../../config/supabase_config.dart';
 import '../../utils/friendly_error.dart';
+import '../../utils/app_logger.dart';
 import '../../utils/app_feedback_widgets.dart';
 import 'package:food_driver/config/app_constants.dart';
 
@@ -55,16 +56,21 @@ class _RateAndTipDriverSheetState extends ConsumerState<RateAndTipDriverSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
     return Padding(
+      // viewInsets.bottom clears the keyboard; padding.bottom clears the system
+      // nav bar. SingleChildScrollView lets the content scroll instead of
+      // overflowing when the keyboard opens for the custom tip amount.
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
         top: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        bottom: media.viewInsets.bottom + media.padding.bottom + 20,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
           // Drag handle
           Container(
             width: 40,
@@ -159,6 +165,9 @@ class _RateAndTipDriverSheetState extends ConsumerState<RateAndTipDriverSheet> {
                         ),
                       ),
                       selected: isSelected,
+                      // Hide the leading checkmark — it steals label width and
+                      // clips "J$100"/"J$500" to "J$10"/"J$50" when selected.
+                      showCheckmark: false,
                       selectedColor: const Color(0xFF10B981),
                       backgroundColor: Colors.grey.shade100,
                       onSelected: (_) {
@@ -180,7 +189,7 @@ class _RateAndTipDriverSheetState extends ConsumerState<RateAndTipDriverSheet> {
             controller: _customTipController,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              prefixText: '\$ ',
+              prefixText: '${AppConstants.currencySymbol} ',
               hintText: 'Custom amount',
               filled: true,
               fillColor: Colors.grey.shade50,
@@ -229,7 +238,7 @@ class _RateAndTipDriverSheetState extends ConsumerState<RateAndTipDriverSheet> {
                     )
                   : Text(
                       _tipAmount > 0
-                          ? 'Submit Rating & Tip \$${_tipAmount.toStringAsFixed(0)}'
+                          ? 'Submit Rating & Tip ${AppConstants.currencySymbol}${_tipAmount.toStringAsFixed(0)}'
                           : 'Submit Rating',
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
@@ -238,8 +247,9 @@ class _RateAndTipDriverSheetState extends ConsumerState<RateAndTipDriverSheet> {
                     ),
             ),
           ),
-          const SizedBox(height: 8),
-        ],
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }
@@ -269,9 +279,21 @@ class _RateAndTipDriverSheetState extends ConsumerState<RateAndTipDriverSheet> {
     try {
       final orderService = ref.read(orderServiceProvider);
 
-      // 1. Save driver rating (only if a rating was given/selected)
+      // 1. Save driver rating (only if a rating was given/selected).
+      // A rating failure must NEVER block the tip (the money action): e.g. the
+      // order was already rated, or a transient RLS hiccup. Swallow it here and
+      // let the Stripe flow below proceed regardless.
+      bool ratingSaved = false;
       if (_rating > 0) {
-        await orderService.rateDriver(orderId: widget.order.id, rating: _rating);
+        try {
+          await orderService.rateDriver(
+            orderId: widget.order.id,
+            rating: _rating,
+          );
+          ratingSaved = true;
+        } catch (e) {
+          AppLogger.error('rateDriver failed (continuing to tip): $e');
+        }
       }
 
       // 2. If tip amount > 0, process via Stripe
@@ -303,15 +325,16 @@ class _RateAndTipDriverSheetState extends ConsumerState<RateAndTipDriverSheet> {
         }
 
         if (mounted) {
+          final ratedPrefix = ratingSaved ? 'Driver rated! ' : '';
           if (result != null) {
             AppSnackbar.successMessenger(
               messenger,
-              'Driver rated! Tip of \$${_tipAmount.toStringAsFixed(0)} sent',
+              '${ratedPrefix}Tip of ${AppConstants.currencySymbol}${_tipAmount.toStringAsFixed(0)} sent',
             );
           } else {
             AppSnackbar.warningMessenger(
               messenger,
-              'Driver rated! Tip payment was cancelled',
+              '${ratedPrefix}Tip payment was cancelled',
             );
           }
         }
