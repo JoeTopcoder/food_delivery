@@ -424,6 +424,11 @@ class PaymentService {
         merchantDisplayName: AppConstants.cardMerchantName,
         customerId: data['customerId'] as String?,
         customerEphemeralKeySecret: data['ephemeralKey'] as String?,
+        // The PaymentIntent is in USD (converted at the admin rate server-side),
+        // so Stripe's default button reads "Pay US$…". Show the JMD total the
+        // customer saw at checkout instead.
+        primaryButtonLabel:
+            'Pay ${AppConstants.currencySymbol}${jmdAmount.toStringAsFixed(2)}',
       ),
     );
     await Stripe.instance.presentPaymentSheet();

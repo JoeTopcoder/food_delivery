@@ -2312,12 +2312,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
       // Sponsored: employee pays the food-only total the caller computed (the
       // place-order edge function also re-derives this server-side); the server
       // breakdown would re-add delivery/service, so bypass it here.
+      // The breakdown doesn't know about Priority Delivery either. place-order
+      // treats total_amount as already containing the client's priority fee
+      // (it swaps it for the authoritative one), so it must be included here —
+      // otherwise the priority fee is never charged on any payment method.
       final verifiedTotal = sponsoredOrder
           ? total
           : (serverDeliveryFee == verifiedDeliveryFee
                   ? serverTotal
                   : serverTotal - serverDeliveryFee + verifiedDeliveryFee) +
-              peakFee;
+              peakFee +
+              priorityFee;
 
       final orderItems = cart
           .map(
@@ -2420,12 +2425,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
       // PaymentIntent id is handed to place-order, which only verifies it.
       String? cardPaymentIntentId;
       if (_selectedPayment == 'stripe' && savedCardPmId != null) {
+        // Charge exactly what the Pay Now button showed (grandTotal = order
+        // total + any outstanding balance). The debt is cleared
+        // (checkout_clear_debt_direct) once the order exists, so it is
+        // collected in this same charge.
+        final cardChargeTotal = grandTotal;
         try {
           cardPaymentIntentId = await ref
               .read(paymentServiceProvider)
               .payOrderWithSavedCardCvc(
                 orderId: 'pre_${DateTime.now().millisecondsSinceEpoch}',
-                jmdAmount: verifiedTotal,
+                jmdAmount: cardChargeTotal,
                 paymentMethodId: savedCardPmId,
               );
         } on StripeException catch (e) {
@@ -2455,7 +2465,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
         deliveryFee: verifiedDeliveryFee,
         taxAmount: verifiedTax,
         discount: verifiedDiscount,
-        totalAmount: verifiedTotal,
+        // Card: record the order at the amount actually charged (the Pay Now
+        // total, excluding the outstanding balance, which is cleared
+        // separately) so the order and the card charge agree.
+        totalAmount: _selectedPayment == 'stripe' ? total : verifiedTotal,
         deliveryAddress: isPickup
             ? (restaurantObj?.name ?? 'Pickup')
             : deliveryAddress,
