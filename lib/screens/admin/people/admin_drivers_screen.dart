@@ -774,6 +774,33 @@ class _DriverList extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 24),
+                      // Documents + Driver Contract/Agreements — available for
+                      // EVERY driver (approved or pending).
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => showModalBottomSheet(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => _DriverDocumentsSheet(
+                              driverId: driver.id,
+                              driverName: driver.fullName ?? 'Driver',
+                              driverRow: driver.toJson(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.folder_open_rounded, size: 16),
+                          label: const Text('View Documents & Contract'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF6366F1),
+                            side: const BorderSide(color: Color(0xFF6366F1)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       if (!isApproved) ...[
                         Row(
                           children: [
