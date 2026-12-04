@@ -96,6 +96,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
   final _paymentEmailCtrl = TextEditingController();
   final _paymentPhoneCtrl = TextEditingController();
   final _cvcCtrl = TextEditingController();
+
+  // Saved cards: at most [_maxVisibleSavedCards] are shown at once; more scroll.
+  // The tile height depends on the device's text scale, so the first tile is
+  // measured after layout ([_savedCardExtent], including its 8px gap).
+  static const _maxVisibleSavedCards = 4;
+  final _firstSavedCardKey = GlobalKey();
+  final _savedCardsScrollCtrl = ScrollController();
+  double? _savedCardExtent;
   String _selectedPayment = 'stripe';
   SavedCard? _selectedSavedCard;
   bool _agreeToTerms = false;
@@ -296,6 +304,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
     _paymentEmailCtrl.dispose();
     _paymentPhoneCtrl.dispose();
     _cvcCtrl.dispose();
+    _savedCardsScrollCtrl.dispose();
     _customTipCtrl.dispose();
     super.dispose();
   }
@@ -1178,11 +1187,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                   ],
                                 );
                               }
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  ...verifiedCards.map(
-                                    (card) => Padding(
+                              final cardTiles = verifiedCards.asMap().entries.map(
+                                    (entry) {
+                                    final card = entry.value;
+                                    return Padding(
+                                      key: entry.key == 0
+                                          ? _firstSavedCardKey
+                                          : null,
                                       padding: const EdgeInsets.only(bottom: 8),
                                       child: _SavedCardTile(
                                         card: card,
@@ -1246,8 +1257,67 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                           }
                                         },
                                       ),
+                                    );
+                                  }).toList();
+
+                              Widget cardList;
+                              if (cardTiles.length <= _maxVisibleSavedCards) {
+                                cardList = Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: cardTiles,
+                                );
+                              } else {
+                                // Measure one tile after layout, then cap the
+                                // list at exactly 4 tiles tall; the rest scroll.
+                                WidgetsBinding.instance
+                                    .addPostFrameCallback((_) {
+                                  final h = _firstSavedCardKey.currentContext
+                                      ?.size
+                                      ?.height;
+                                  if (mounted &&
+                                      h != null &&
+                                      h > 0 &&
+                                      h != _savedCardExtent) {
+                                    setState(() => _savedCardExtent = h);
+                                  }
+                                });
+                                cardList = ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: (_savedCardExtent ?? 64) *
+                                        _maxVisibleSavedCards,
+                                  ),
+                                  child: Scrollbar(
+                                    controller: _savedCardsScrollCtrl,
+                                    thumbVisibility: true,
+                                    child: SingleChildScrollView(
+                                      controller: _savedCardsScrollCtrl,
+                                      padding: const EdgeInsets.only(right: 8),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: cardTiles,
+                                      ),
                                     ),
                                   ),
+                                );
+                              }
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  cardList,
+                                  if (cardTiles.length > _maxVisibleSavedCards)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Text(
+                                        'Scroll to see all ${cardTiles.length} cards',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
                                   pendingSection,
                                 ],
                               );
