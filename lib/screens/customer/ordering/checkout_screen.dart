@@ -1047,21 +1047,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                           ],
                         ),
                       ),
-                      // Cash is hidden for customers an admin has restricted to
-                      // card-only (users.cash_disabled); place-order also enforces
-                      // this server-side.
-                      if (!(ref.watch(cashDisabledProvider).valueOrNull ?? false)) ...[
-                        const SizedBox(height: 6),
-                        _PaymentTile(
-                          icon: Icons.payments_rounded,
-                          label: 'Cash on Delivery',
-                          subtitle: 'Pay with cash when your order arrives',
-                          selected: _selectedPayment == 'cash',
-                          onTap: () => setState(() => _selectedPayment = 'cash'),
-                        ),
-                      ],
+                      // Saved cards sit directly under the Card tile (above
+                      // Cash on Delivery) so they read as part of that option.
                       if (_selectedPayment == 'stripe') ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 8),
                         // ── Saved Cards (verified only) ──
                         if (savedCardsAsync != null)
                           savedCardsAsync.when(
@@ -1267,6 +1256,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                         // (CVC entry removed — the user enters card details
                         // on the secure Lunipay "Pay with Card" page after
                         // tapping Pay Now.)
+                      ],
+                      // Cash is hidden for customers an admin has restricted to
+                      // card-only (users.cash_disabled); place-order also enforces
+                      // this server-side.
+                      if (!(ref.watch(cashDisabledProvider).valueOrNull ?? false)) ...[
+                        const SizedBox(height: 6),
+                        _PaymentTile(
+                          icon: Icons.payments_rounded,
+                          label: 'Cash on Delivery',
+                          subtitle: 'Pay with cash when your order arrives',
+                          selected: _selectedPayment == 'cash',
+                          onTap: () => setState(() => _selectedPayment = 'cash'),
+                        ),
                       ],
                     ],
                   ),
