@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import '../call/dialin_route_service.dart';
+import '../notifications/notification_service.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, TargetPlatform;
@@ -82,6 +83,9 @@ class AuthService {
       try {
         await DialInRouteService(_supabaseClient).clearAll();
       } catch (_) {/* best-effort */}
+      // Stop calls to this account ringing a logged-out iPhone (needs the
+      // session, so it must run before signOut).
+      await NotificationService().clearVoipTokenOnSignOut();
       await _supabaseClient.auth.signOut();
       AppLogger.info('User signed out successfully');
     } catch (e) {
