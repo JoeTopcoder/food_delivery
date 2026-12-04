@@ -125,6 +125,41 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  /// Checkout card flow: open Add Card, and the moment the card is saved
+  /// (pending), pop a verification sheet on THIS screen so the customer can
+  /// enter the small charge amount and make the card usable without leaving
+  /// checkout. The inline pending tile remains as a fallback if they dismiss.
+  Future<void> _addCardThenVerify() async {
+    final userId = ref.read(currentUserIdProvider);
+    final added = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const AddCardScreen()),
+    );
+    if (!mounted || added != true || userId == null) return;
+    ref.invalidate(savedCardsProvider(userId));
+    List<SavedCard> cards = [];
+    try {
+      cards = await ref.read(savedCardsProvider(userId).future);
+    } catch (_) {}
+    if (!mounted) return;
+    final pending =
+        cards.where((c) => c.isPending && !c.isExpired).toList();
+    if (pending.isEmpty) return;
+    await _showVerifyCardSheet(pending.first);
+    if (mounted) ref.invalidate(savedCardsProvider(userId));
+  }
+
+  Future<void> _showVerifyCardSheet(SavedCard card) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _VerifyCardSheet(card: card),
+    );
+  }
+
   Future<void> _chooseCompany(String restaurantId) async {
     setState(() => _sponsorBusy = true);
     List<Company> list = [];
@@ -1152,21 +1187,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                       SizedBox(
                                         width: double.infinity,
                                         child: ElevatedButton.icon(
-                                          onPressed: () async {
-                                            final added = await Navigator.of(
-                                              context,
-                                            ).push<bool>(
-                                              MaterialPageRoute(
-                                                builder: (_) =>
-                                                    const AddCardScreen(),
-                                              ),
-                                            );
-                                            if (added == true &&
-                                                currentUserId != null) {
-                                              ref.invalidate(savedCardsProvider(
-                                                  currentUserId));
-                                            }
-                                          },
+                                          onPressed: _addCardThenVerify,
                                           icon: const Icon(Icons.add, size: 18),
                                           label: const Text('Add Card'),
                                           style: ElevatedButton.styleFrom(
@@ -3013,6 +3034,170 @@ class _PaymentTile extends StatelessWidget {
                 color: AppTheme.primaryColor,
                 size: 20,
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet shown right after a card is added on checkout: the customer
+/// enters the exact small charge amount and the card is verified in place,
+/// without leaving checkout for the Wallet screen.
+class _VerifyCardSheet extends ConsumerStatefulWidget {
+  final SavedCard card;
+  const _VerifyCardSheet({required this.card});
+
+  @override
+  ConsumerState<_VerifyCardSheet> createState() => _VerifyCardSheetState();
+}
+
+class _VerifyCardSheetState extends ConsumerState<_VerifyCardSheet> {
+  final _amountCtrl = TextEditingController();
+  bool _verifying = false;
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _verify() async {
+    final amount = double.tryParse(_amountCtrl.text.trim());
+    if (amount == null || amount <= 0) {
+      AppSnackbar.error(context, 'Enter the exact amount that was charged');
+      return;
+    }
+    setState(() => _verifying = true);
+    try {
+      final matched = await ref
+          .read(paymentServiceProvider)
+          .verifyPendingCard(widget.card.id, amount);
+      if (!mounted) return;
+      setState(() => _verifying = false);
+      if (matched) {
+        AppSnackbar.success(context, 'Card verified — you can pay with it now');
+        Navigator.of(context).pop();
+      } else {
+        AppSnackbar.error(
+          context,
+          'Amount didn\'t match. Check your bank statement and try again.',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _verifying = false);
+        AppSnackbar.error(context, friendlyError(e));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final min = AppConstants.cardVerificationChargeMin.toStringAsFixed(0);
+    final max = AppConstants.cardVerificationChargeMax.toStringAsFixed(0);
+    final sym = AppConstants.currencySymbol;
+    final media = MediaQuery.of(context);
+    return Padding(
+      // viewInsets clears the keyboard; padding.bottom clears the system nav
+      // bar so the Verify button is never rendered under it (dead taps).
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 16,
+        bottom: media.viewInsets.bottom + media.padding.bottom + 16,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 16),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Row(
+              children: [
+                const Icon(Icons.verified_user_rounded,
+                    color: Colors.orange, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Verify ${widget.card.displayBrand} ••••${widget.card.lastFour}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, fontSize: 16),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'We sent a small refundable charge (between $sym$min and '
+              '$sym$max) to your card. Open your banking app, then enter the '
+              'exact amount below to confirm the card is yours.',
+              style: TextStyle(
+                  fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _amountCtrl,
+              autofocus: true,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[\d.]')),
+              ],
+              decoration: InputDecoration(
+                labelText: 'Amount charged',
+                prefixText: '$sym ',
+                hintText: 'e.g. 250.00',
+                filled: true,
+                fillColor: Theme.of(context).colorScheme.surface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 50,
+              child: ElevatedButton(
+                onPressed: _verifying ? null : _verify,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: _verifying
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Text('Verify Card',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 16)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton(
+                onPressed:
+                    _verifying ? null : () => Navigator.of(context).pop(),
+                child: const Text('I\'ll verify later'),
+              ),
+            ),
           ],
         ),
       ),
