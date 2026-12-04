@@ -33,6 +33,22 @@ import flutter_callkit_incoming
     registry.desiredPushTypes = [PKPushType.voIP]
     voipRegistry = registry
 
+    // ── Expose the scene's window as the app delegate's window ──────────────
+    // With the UIScene lifecycle the window belongs to the scene, so
+    // `delegate.window` stays nil. flutter_stripe (stripe_ios 11.x) presents
+    // every sheet from `UIApplication.shared.delegate?.window??.rootViewController
+    // ?? UIViewController()` — with a nil window it presents from a detached
+    // controller: the Payment Sheet "shows" off-screen and presentPaymentSheet
+    // never returns, so Pay Now spins forever. Point `window` at the Flutter
+    // window whenever it becomes key.
+    NotificationCenter.default.addObserver(
+      forName: UIWindow.didBecomeKeyNotification, object: nil, queue: .main
+    ) { [weak self] note in
+      guard let win = note.object as? UIWindow,
+            win.rootViewController is FlutterViewController else { return }
+      self?.window = win
+    }
+
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
