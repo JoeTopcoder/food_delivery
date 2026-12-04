@@ -153,6 +153,26 @@ async function sendVoipCancel(voipToken: string, callId: string): Promise<Respon
 
 // ── Main handler ────────────────────────────────────────────────────────────
 
+// APNs reasons that mean this VoIP token will never work again (wrong app /
+// wrong environment / app removed). Clearing it stops every later call from
+// being routed to a dead or foreign device; the app re-saves a fresh token on
+// its next launch or login.
+const DEAD_VOIP_REASONS = new Set(["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"]);
+
+async function clearDeadVoipToken(
+  // deno-lint-ignore no-explicit-any
+  db: any, userId: string, token: string, status: number, body: string,
+): Promise<void> {
+  let reason = "";
+  try { reason = JSON.parse(body)?.reason ?? ""; } catch { /* non-JSON body */ }
+  if (status !== 410 && !DEAD_VOIP_REASONS.has(reason)) return;
+  // Only clear if it's still the same token (a fresh one may have been saved).
+  await db.from("users").update({ voip_token: null })
+    .eq("id", userId).eq("voip_token", token);
+  console.warn(`Cleared dead VoIP token for ${userId} (${status} ${reason})`);
+}
+
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -201,7 +221,9 @@ Deno.serve(async (req: Request) => {
             return json({ success: true, via: "voip", status: voipRes.status });
           }
         } else {
-          console.warn(`VoIP cancel failed (${voipRes.status}): ${await voipRes.text()} — falling back to FCM`);
+          const voipBody = await voipRes.text();
+          console.warn(`VoIP cancel failed (${voipRes.status}): ${voipBody} — falling back to FCM`);
+          await clearDeadVoipToken(admin, recipientUserId, user.voip_token as string, voipRes.status, voipBody);
         }
       } catch (e) {
         console.warn(`VoIP cancel error (${e instanceof Error ? e.message : e}) — falling back to FCM`);

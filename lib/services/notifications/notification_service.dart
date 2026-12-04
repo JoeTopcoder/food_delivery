@@ -492,6 +492,41 @@ class NotificationService {
       } catch (e) {
         AppLogger.error('Error reading VoIP token: $e');
       }
+    } else {
+      // Not an iPhone: drop any iOS VoIP token left by a previous iPhone login.
+      // send-call-notification prefers voip_token and stops when APNs accepts
+      // it, so a stale one rings the OLD iPhone and this device never rings.
+      await _clearVoipToken();
+    }
+  }
+
+  /// Call BEFORE auth.signOut(). On iOS, detaches this phone's VoIP token from
+  /// the account so calls to the user stop ringing a logged-out iPhone. Only
+  /// clears it if it is still this device's token (another iPhone may have
+  /// logged in since).
+  Future<void> clearVoipTokenOnSignOut() async {
+    if (kIsWeb || !Platform.isIOS) return;
+    try {
+      final voip = await FlutterCallkitIncoming.getDevicePushTokenVoIP();
+      if (voip is String && voip.isNotEmpty) await _clearVoipToken(onlyIf: voip);
+    } catch (e) {
+      AppLogger.error('Error clearing VoIP token on sign-out: $e');
+    }
+  }
+
+  Future<void> _clearVoipToken({String? onlyIf}) async {
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null) return;
+      var q = Supabase.instance.client
+          .from('users')
+          .update({'voip_token': null})
+          .eq('id', user.id)
+          .not('voip_token', 'is', null);
+      if (onlyIf != null) q = q.eq('voip_token', onlyIf);
+      await q;
+    } catch (e) {
+      AppLogger.error('Error clearing VoIP token: $e');
     }
   }
 
