@@ -95,6 +95,14 @@ import flutter_callkit_incoming
         case "deactivate":
           self?.configureCallAudio(active: false, speaker: false)
           result(true)
+        case "isSimulator":
+          // Lets Dart skip mic capture on the Simulator, which borrows the host
+          // Mac's microphone — on a Mac with none, Agora crashes on call connect.
+          #if targetEnvironment(simulator)
+          result(true)
+          #else
+          result(false)
+          #endif
         case "requestMicPermission":
           // Ask iOS directly instead of via permission_handler: that plugin only
           // compiles microphone support in when a build-time flag is set

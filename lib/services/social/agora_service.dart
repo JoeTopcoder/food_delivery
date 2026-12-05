@@ -55,6 +55,43 @@ class AgoraService {
   }
 
   // ── Initialize (idempotent — safe to call multiple times) ────────────────
+
+  static bool? _isIosSimulatorCache;
+
+  /// Turn off Agora's diagnostic log / dump uploads. When one completes, the
+  /// SDK reports onUploadLogResult with a NULL requestId and the Flutter
+  /// wrapper (AgoraRtcWrapper) strlen()s it on the AgoraEvent thread →
+  /// EXC_BAD_ACCESS, killing the app ~3s after a call connects. Agora's
+  /// server also pushes `rtc.enable_xdump_upload: true` at join time, so this
+  /// is re-applied after joining. The uploads only serve Agora support.
+  Future<void> _disableDiagnosticUploads() async {
+    final engine = _engine;
+    if (engine == null) return;
+    for (final p in const [
+      '{"rtc.enable_auto_log_upload": false}',
+      '{"rtc.enable_xdump_upload": false}',
+      '{"rtc.enable_xdump": false}',
+    ]) {
+      try {
+        await engine.setParameters(p);
+      } catch (_) {/* best-effort */}
+    }
+  }
+
+  /// True only on the iOS Simulator (asked natively — compile-time
+  /// `targetEnvironment(simulator)` in AppDelegate).
+  static Future<bool> _isIosSimulator() async {
+    if (kIsWeb || !Platform.isIOS) return false;
+    if (_isIosSimulatorCache != null) return _isIosSimulatorCache!;
+    try {
+      _isIosSimulatorCache =
+          await _callAudioChannel.invokeMethod<bool>('isSimulator') ?? false;
+    } catch (_) {
+      _isIosSimulatorCache = false;
+    }
+    return _isIosSimulatorCache!;
+  }
+
   Future<bool> init() async {
     if (_initialized && _engine != null) {
       if (kDebugMode) debugPrint('AgoraService: already initialized');
@@ -89,6 +126,14 @@ class AgoraService {
         ),
       );
 
+      // Turn off Agora's automatic diagnostic-log upload. When it fires, the
+      // SDK reports onUploadLogResult with a NULL requestId and the Flutter
+      // wrapper (AgoraRtcWrapper) strlen()s it on the AgoraEvent thread →
+      // EXC_BAD_ACCESS, killing the app seconds after a call connects (seen
+      // on the iOS Simulator, where audio-device errors trigger the upload).
+      // The logs only serve Agora support; calls are unaffected.
+      await _disableDiagnosticUploads();
+
       _eventHandler = RtcEngineEventHandler(
         onJoinChannelSuccess: (RtcConnection conn, int elapsed) {
           if (kDebugMode) {
@@ -98,6 +143,18 @@ class AgoraService {
           }
           _isInChannel = true;
           _joinFailures = 0;
+          // Agora's server (TDS) pushes rtc.enable_xdump_upload=true right
+          // around the join — re-disable it now and again shortly after so
+          // the dump upload (and its crashing callback) never runs.
+          _disableDiagnosticUploads();
+          Future.delayed(
+            const Duration(milliseconds: 500),
+            _disableDiagnosticUploads,
+          );
+          Future.delayed(
+            const Duration(milliseconds: 1500),
+            _disableDiagnosticUploads,
+          );
           onJoined?.call(conn.localUid ?? 0);
         },
         onUserJoined: (RtcConnection conn, int remoteUid, int elapsed) {
@@ -166,6 +223,19 @@ class AgoraService {
       await _engine!.enableAudio();
       await _engine!.disableVideo();
 
+      // iOS Simulator: the simulator borrows the host Mac's microphone. On a
+      // Mac with no audio input (e.g. a Mac mini) Agora's capture fails to
+      // start ("couldn't get default input device"), retries in a loop and
+      // segfaults inside the SDK the moment a call connects. Skip local
+      // capture there so calls can still be tested (listen-only). Real
+      // devices always have a mic and are unaffected.
+      if (await _isIosSimulator()) {
+        await _engine!.enableLocalAudio(false);
+        if (kDebugMode) {
+          debugPrint('AgoraService: iOS Simulator — mic capture disabled');
+        }
+      }
+
       if (defaultTargetPlatform == TargetPlatform.iOS) {
         // iOS: the native `hotbite/call_audio` channel owns the AVAudioSession.
         // When BOTH Agora and our native code mutate the session/route, Agora
@@ -230,14 +300,17 @@ class AgoraService {
           'AgoraService: joining channel=$channelName tokenLen=${token.length}',
         );
       }
+      // Simulator: don't publish (and so don't capture) the mic — see init().
+      final publishMic = !(await _isIosSimulator());
+      await _disableDiagnosticUploads();
       await _engine!.joinChannel(
         token: token,
         channelId: channelName,
         uid: 0,
-        options: const ChannelMediaOptions(
+        options: ChannelMediaOptions(
           autoSubscribeAudio: true,
           autoSubscribeVideo: false,
-          publishMicrophoneTrack: true,
+          publishMicrophoneTrack: publishMic,
           publishCameraTrack: false,
           clientRoleType: ClientRoleType.clientRoleBroadcaster,
           channelProfile: ChannelProfileType.channelProfileCommunication,
@@ -327,8 +400,11 @@ class AgoraService {
   /// Ensure all audio paths are fully open after joining a channel.
   Future<void> ensureAudioActive() async {
     if (_engine == null) return;
-    await _engine!.enableLocalAudio(true);
-    await _engine!.muteLocalAudioStream(false);
+    // Never re-open capture on the Simulator (no host mic → SDK crash).
+    if (!await _isIosSimulator()) {
+      await _engine!.enableLocalAudio(true);
+      await _engine!.muteLocalAudioStream(false);
+    }
     await _engine!.muteAllRemoteAudioStreams(false);
     // Force the speaker route on join so a flaky Bluetooth SCO device can never
     // take over the call and silence it. The in-call toggle can switch later.
@@ -347,8 +423,10 @@ class AgoraService {
   Future<void> reassertAudioRoute() async {
     if (_engine == null) return;
     try {
-      await _engine!.enableLocalAudio(true);
-      await _engine!.muteLocalAudioStream(false);
+      if (!await _isIosSimulator()) {
+        await _engine!.enableLocalAudio(true);
+        await _engine!.muteLocalAudioStream(false);
+      }
       await _engine!.muteAllRemoteAudioStreams(false);
       // Flip then restore to kick the session off a stuck BT (SCO) route.
       // iOS owns the route natively — Agora flipping it here races the native

@@ -62,7 +62,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>HotBite needs your location to show nearby restaurants and track deliveries.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>HotBite needs microphone access for voice calls between customers, drivers, and restaurants.</string>
+	<string>Microphone access is needed so you can talk with your driver or restaurant during a call.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>HotBite needs photo library access to upload menu item images and profile pictures.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -323,7 +323,14 @@ class NotificationService {
             FlutterCallkitIncoming.endAllCalls();
             break;
           case Event.actionCallEnded:
-            FlutterCallkitIncoming.endAllCalls();
+            // Hung up from the native call UI: end the in-app call (Agora +
+            // call row) as well, not just the CallKit entry.
+            final onEnded = NotificationService.onNativeCallEnded;
+            if (onEnded != null) {
+              onEnded();
+            } else {
+              FlutterCallkitIncoming.endAllCalls();
+            }
             break;
           case Event.actionDidUpdateDevicePushTokenVoip:
             // iOS PushKit VoIP token — persist it so the backend can send the
@@ -810,6 +817,32 @@ class NotificationService {
     _shownCallIds.clear();
     await FlutterCallkitIncoming.endAllCalls();
   }
+
+  /// The user answered on the native call UI (CallKit / call notification).
+  ///
+  /// iOS: do NOT end the CallKit call here. CallKit owns the audio session it
+  /// just activated for the answer and is what keeps the app alive (and the
+  /// mic usable) when answered from the lock screen. Ending it right after
+  /// answering deactivated the session under Agora as it started and let iOS
+  /// suspend the app — the call "crashed" the moment it was answered. Mark it
+  /// connected instead; it is ended in [cancelCallNotification] when the call
+  /// itself ends. Android: dismiss the ringing notification as before.
+  Future<void> onCallAnsweredNatively(String callId) async {
+    _shownCallIds.clear();
+    if (!kIsWeb && Platform.isIOS) {
+      try {
+        await FlutterCallkitIncoming.setCallConnected(callId);
+      } catch (e) {
+        AppLogger.error('CallKit setCallConnected failed: $e');
+      }
+      return;
+    }
+    await FlutterCallkitIncoming.endAllCalls();
+  }
+
+  /// Set by the active CallScreen: the user hung up from the native iOS call
+  /// UI (lock screen / Dynamic Island), so the app call must end too.
+  static void Function()? onNativeCallEnded;
 
   /// Handle notification by type
   void handleNotificationByType(

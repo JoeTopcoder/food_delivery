@@ -140,7 +140,8 @@ class _CallScreenState extends ConsumerState<CallScreen>
     // is handled by _initCall() because status is already 'accepted'.
     if (answerFromNotification) {
       _stopRinging();
-      NotificationService().cancelCallNotification();
+      // Keep the native (CallKit) call alive on iOS — see onCallAnsweredNatively.
+      NotificationService().onCallAnsweredNatively(widget.call.id);
       ref
           .read(chatServiceProvider)
           .updateCallStatus(widget.call.id, CallStatus.accepted);
@@ -160,6 +161,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
     // If the other party cancels/ends, a call_cancelled push arrives — close
     // this screen immediately rather than waiting on the realtime row update.
+    NotificationService.onNativeCallEnded = () {
+      if (mounted) _endCall();
+    };
+
     NotificationService.onCallCancelled = (callId) {
       if (!mounted) return;
       if (callId != null && callId != widget.call.id) return;
@@ -176,6 +181,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
   @override
   void dispose() {
     NotificationService.onCallCancelled = null;
+    NotificationService.onNativeCallEnded = null;
+    // Whatever way the screen closed (remote hang-up, cancel push, timeout),
+    // release the native CallKit call kept alive since the answer.
+    NotificationService().cancelCallNotification();
     _durationTimer?.cancel();
     _ringTimer?.cancel();
     _disposeRingtone();
