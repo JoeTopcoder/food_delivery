@@ -65,16 +65,41 @@ final customerAddressesProvider = riverpod_pkg.FutureProvider.autoDispose
       .toList();
 });
 
-/// A customer's current (server-synced) cart, for the admin user view. Null when
-/// the customer has nothing in their cart.
+/// A customer's current (server-synced) carts — food and/or grocery — for the
+/// admin user view. Empty when the customer has nothing in any cart. Each row
+/// carries `store_name` (looked up from restaurants) alongside
+/// cart_type, items, item_count, created_at (cart started) and updated_at.
 final customerCartProvider = riverpod_pkg.FutureProvider.autoDispose
-    .family<Map<String, dynamic>?, String>((ref, userId) async {
-  final res = await SupabaseConfig.client
+    .family<List<Map<String, dynamic>>, String>((ref, userId) async {
+  final rows = await SupabaseConfig.client
       .from('customer_carts')
-      .select('items, item_count, restaurant_id, updated_at')
+      .select('cart_type, items, item_count, restaurant_id, created_at, updated_at')
       .eq('user_id', userId)
-      .maybeSingle();
-  return res == null ? null : Map<String, dynamic>.from(res);
+      .order('cart_type');
+  final carts =
+      (rows as List).map((r) => Map<String, dynamic>.from(r as Map)).toList();
+
+  final storeIds = carts
+      .map((c) => c['restaurant_id'] as String?)
+      .whereType<String>()
+      .toSet()
+      .toList();
+  if (storeIds.isNotEmpty) {
+    try {
+      final stores = await SupabaseConfig.client
+          .from('restaurants')
+          .select('id, name')
+          .inFilter('id', storeIds);
+      final names = {
+        for (final s in stores as List)
+          (s as Map)['id'] as String: (s['name'] ?? '').toString(),
+      };
+      for (final c in carts) {
+        c['store_name'] = names[c['restaurant_id']];
+      }
+    } catch (_) {/* names are best-effort */}
+  }
+  return carts;
 });
 
 /// Users search provider

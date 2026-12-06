@@ -1004,6 +1004,8 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
             .map((e) => CartItem.fromJson(e as Map<String, dynamic>))
             .toList();
         state = list;
+        // Re-mirror a restored cart so the admin view is current.
+        if (list.isNotEmpty) _scheduleServerSync();
       }
     } catch (e) {
       AppLogger.error('Cart load error: $e');
@@ -1030,28 +1032,8 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
     _syncTimer = Timer(const Duration(milliseconds: 900), _syncCartToServer);
   }
 
-  Future<void> _syncCartToServer() async {
-    try {
-      final user = Supabase.instance.client.auth.currentUser;
-      if (user == null) return;
-      if (state.isEmpty) {
-        await Supabase.instance.client
-            .from('customer_carts')
-            .delete()
-            .eq('user_id', user.id);
-        return;
-      }
-      await Supabase.instance.client.from('customer_carts').upsert({
-        'user_id': user.id,
-        'items': state.map((c) => c.toJson()).toList(),
-        'item_count': state.fold<int>(0, (s, c) => s + c.quantity),
-        'restaurant_id': currentRestaurantId,
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }, onConflict: 'user_id');
-    } catch (e) {
-      AppLogger.error('Cart server sync error: $e');
-    }
-  }
+  Future<void> _syncCartToServer() =>
+      syncCartSnapshot('food', state, currentRestaurantId);
 
   @override
   void dispose() {
@@ -1261,6 +1243,41 @@ final cartItemCountProvider = Provider.autoDispose<int>((ref) {
   return cart.fold(0, (sum, item) => sum + item.quantity);
 });
 
+/// Mirror a client-side cart to `customer_carts` so admins can see what a
+/// customer has in their cart (even if they never check out) and how long it
+/// has been sitting there. One row per (user, cart_type): 'food' | 'grocery'.
+/// `created_at` is never sent, so the DB keeps the time the cart was started;
+/// emptying the cart deletes the row and the next cart starts a fresh clock.
+Future<void> syncCartSnapshot(
+  String cartType,
+  List<CartItem> items,
+  String? storeId,
+) async {
+  try {
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    if (items.isEmpty) {
+      await client
+          .from('customer_carts')
+          .delete()
+          .eq('user_id', user.id)
+          .eq('cart_type', cartType);
+      return;
+    }
+    await client.from('customer_carts').upsert({
+      'user_id': user.id,
+      'cart_type': cartType,
+      'items': items.map((c) => c.toJson()).toList(),
+      'item_count': items.fold<int>(0, (s, c) => s + c.quantity),
+      'restaurant_id': storeId,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id,cart_type');
+  } catch (e) {
+    AppLogger.error('Cart server sync error ($cartType): $e');
+  }
+}
+
 // ── Grocery Cart (separate from restaurant cart) ──────────────────────────
 
 class GroceryCartNotifier extends StateNotifier<List<CartItem>> {
@@ -1279,6 +1296,8 @@ class GroceryCartNotifier extends StateNotifier<List<CartItem>> {
             .map((e) => CartItem.fromJson(e as Map<String, dynamic>))
             .toList();
         state = list;
+        // Re-mirror a restored cart so the admin view is current.
+        if (list.isNotEmpty) _scheduleServerSync();
       }
     } catch (e) {
       AppLogger.error('Grocery cart load error: $e');
@@ -1293,6 +1312,24 @@ class GroceryCartNotifier extends StateNotifier<List<CartItem>> {
     } catch (e) {
       AppLogger.error('Grocery cart save error: $e');
     }
+    _scheduleServerSync();
+  }
+
+  // Mirror to customer_carts (cart_type 'grocery') for the admin view.
+  // Debounced so rapid +/- taps make one write.
+  Timer? _syncTimer;
+  void _scheduleServerSync() {
+    _syncTimer?.cancel();
+    _syncTimer = Timer(
+      const Duration(milliseconds: 900),
+      () => syncCartSnapshot('grocery', state, currentStoreId),
+    );
+  }
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
   }
 
   /// Returns all distinct store IDs currently in the cart.

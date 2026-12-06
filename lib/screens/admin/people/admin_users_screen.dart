@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../models/user/user_model.dart' as user_models;
 import '../../../providers/admin/admin_provider.dart';
+import '../../../providers/auth_user/user_provider.dart' show CartItem;
 import '../../../utils/friendly_error.dart';
 import '../../../utils/app_feedback_widgets.dart';
 import '../../../widgets/common/full_screen_image.dart';
@@ -1030,20 +1031,34 @@ class _UserDetailsSheet extends ConsumerWidget {
 
 // ─── Customer activity (wallet balance + order summary) ──────────────────────
 
-/// The customer's current cart (server-synced), shown in the admin detail sheet.
+/// The customer's current carts (server-synced: food and grocery), shown in
+/// the admin detail sheet with what's in each, the total, and how long the
+/// cart has been sitting.
 class _CustomerCart extends ConsumerWidget {
   final String userId;
   const _CustomerCart({required this.userId});
 
+  /// "3d 4h", "2h 15m", "12m", "just now".
+  static String _age(DateTime? t) {
+    if (t == null) return '—';
+    final d = DateTime.now().difference(t.toLocal());
+    if (d.inMinutes < 1) return 'just now';
+    if (d.inHours < 1) return '${d.inMinutes}m';
+    if (d.inDays < 1) {
+      final m = d.inMinutes % 60;
+      return m == 0 ? '${d.inHours}h' : '${d.inHours}h ${m}m';
+    }
+    final h = d.inHours % 24;
+    return h == 0 ? '${d.inDays}d' : '${d.inDays}d ${h}h';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final cartAsync = ref.watch(customerCartProvider(userId));
-    return cartAsync.when(
+    final cartsAsync = ref.watch(customerCartProvider(userId));
+    return cartsAsync.when(
       loading: () => const SizedBox.shrink(),
       error: (_, __) => const SizedBox.shrink(),
-      data: (cart) {
-        final items = (cart?['items'] as List?) ?? const [];
-        final count = (cart?['item_count'] as num?)?.toInt() ?? 0;
+      data: (carts) {
         return Container(
           width: double.infinity,
           padding: const EdgeInsets.all(12),
@@ -1061,50 +1076,144 @@ class _CustomerCart extends ConsumerWidget {
                   const Icon(Icons.shopping_cart_outlined,
                       size: 16, color: Color(0xFFFF5A1F)),
                   const SizedBox(width: 6),
-                  const Text('Current Cart',
+                  const Text('Current Carts',
                       style:
                           TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                   const Spacer(),
-                  if (count > 0)
-                    Text('$count item${count == 1 ? "" : "s"}',
-                        style:
-                            TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                  InkWell(
+                    onTap: () => ref.invalidate(customerCartProvider(userId)),
+                    child: Icon(Icons.refresh_rounded,
+                        size: 16, color: Colors.grey.shade600),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
-              if (items.isEmpty)
-                Text('Cart is empty',
+              if (carts.isEmpty)
+                Text('Food and grocery carts are empty',
                     style:
                         TextStyle(fontSize: 12.5, color: Colors.grey.shade600))
               else
-                ...items.map((raw) {
-                  final m = raw as Map;
-                  final mi = m['menuItem'] as Map?;
-                  final name = (mi?['name'] ?? 'Item').toString();
-                  final qty = (m['quantity'] as num?)?.toInt() ?? 1;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      children: [
-                        Text('$qty×  ',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 12.5)),
-                        Expanded(
-                          child: Text(name,
-                              style: const TextStyle(fontSize: 12.5),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
+                for (var i = 0; i < carts.length; i++) ...[
+                  if (i > 0) const Divider(height: 18),
+                  _cartSection(carts[i]),
+                ],
             ],
           ),
         );
       },
     );
   }
+
+  Widget _cartSection(Map<String, dynamic> cart) {
+    final isGrocery = cart['cart_type'] == 'grocery';
+    final count = (cart['item_count'] as num?)?.toInt() ?? 0;
+    final created = DateTime.tryParse(cart['created_at']?.toString() ?? '');
+    final updated = DateTime.tryParse(cart['updated_at']?.toString() ?? '');
+    final store = (cart['store_name'] as String?)?.trim();
+    final sym = AppConstants.currencySymbol;
+
+    final lines = <({String name, int qty, double? total})>[];
+    double total = 0;
+    var totalKnown = true;
+    for (final raw in (cart['items'] as List?) ?? const []) {
+      final m = Map<String, dynamic>.from(raw as Map);
+      try {
+        final ci = CartItem.fromJson(m);
+        lines.add((name: ci.menuItem.name, qty: ci.quantity, total: ci.subtotal));
+        total += ci.subtotal;
+      } catch (_) {
+        final mi = m['menuItem'] as Map?;
+        lines.add((
+          name: (mi?['name'] ?? 'Item').toString(),
+          qty: (m['quantity'] as num?)?.toInt() ?? 1,
+          total: null,
+        ));
+        totalKnown = false;
+      }
+    }
+
+    final accent = isGrocery ? const Color(0xFF16A34A) : const Color(0xFFFF5A1F);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(isGrocery ? Icons.local_grocery_store_outlined
+                    : Icons.restaurant_outlined,
+                size: 15, color: accent),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '${isGrocery ? 'Grocery' : 'Food'}'
+                '${store != null && store.isNotEmpty ? ' · $store' : ''}',
+                style: TextStyle(
+                    fontWeight: FontWeight.w700, fontSize: 12.5, color: accent),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            Text('$count item${count == 1 ? "" : "s"}',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            _chip(Icons.schedule_rounded, 'In cart for ${_age(created)}',
+                const Color(0xFFB45309)),
+            _chip(Icons.edit_outlined, 'Last change ${_age(updated)} ago',
+                Colors.grey.shade700),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ...lines.map((l) => Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  Text('${l.qty}×  ',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 12.5)),
+                  Expanded(
+                    child: Text(l.name,
+                        style: const TextStyle(fontSize: 12.5),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  if (l.total != null)
+                    Text('$sym${l.total!.toStringAsFixed(2)}',
+                        style: TextStyle(
+                            fontSize: 12, color: Colors.grey.shade700)),
+                ],
+              ),
+            )),
+        if (totalKnown && lines.isNotEmpty)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text('Total $sym${total.toStringAsFixed(2)}',
+                style: const TextStyle(
+                    fontWeight: FontWeight.w700, fontSize: 12.5)),
+          ),
+      ],
+    );
+  }
+
+  Widget _chip(IconData icon, String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 12, color: color),
+            const SizedBox(width: 4),
+            Text(text, style: TextStyle(fontSize: 11, color: color)),
+          ],
+        ),
+      );
 }
 
 /// Admin view of a customer's saved delivery addresses, each with a button that
