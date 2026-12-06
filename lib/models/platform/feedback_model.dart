@@ -9,6 +9,7 @@ class AppFeedback {
   final String? screenshotUrl;
   final String status;
   final String? adminResponse;
+  final DateTime? respondedAt;
   final DateTime createdAt;
 
   AppFeedback({
@@ -22,6 +23,7 @@ class AppFeedback {
     this.screenshotUrl,
     this.status = 'new',
     this.adminResponse,
+    this.respondedAt,
     required this.createdAt,
   });
 
@@ -37,9 +39,15 @@ class AppFeedback {
       screenshotUrl: json['screenshot_url'] as String?,
       status: json['status'] as String? ?? 'new',
       adminResponse: json['admin_response'] as String?,
+      respondedAt: json['responded_at'] == null
+          ? null
+          : DateTime.tryParse(json['responded_at'] as String),
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
+
+  /// True when an admin has written a (non-blank) reply.
+  bool get hasResponse => (adminResponse ?? '').trim().isNotEmpty;
 
   Map<String, dynamic> toJson() => {
     'id': id,

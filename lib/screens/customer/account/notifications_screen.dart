@@ -198,6 +198,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                         .update({'is_read': true})
                         .eq('id', n.id)
                         .then((_) {});
+                    if (n.type == 'feedback_response') {
+                      Navigator.of(context).pushNamed('/feedback');
+                    }
                   },
                   onDismiss: () {
                     notifier.removeNotification(n.id);
@@ -246,6 +249,8 @@ class _NotifCard extends StatelessWidget {
         return Icons.local_offer_rounded;
       case 'retention_outreach':
         return Icons.favorite_rounded;
+      case 'feedback_response':
+        return Icons.support_agent_rounded;
       default:
         return Icons.notifications_rounded;
     }
@@ -254,6 +259,7 @@ class _NotifCard extends StatelessWidget {
   Color get _color {
     switch (notification.type) {
       case 'delivered':
+      case 'feedback_response':
         return const Color(0xFF10B981);
       case 'out_for_delivery':
         return const Color(0xFF6366F1);

@@ -977,6 +977,12 @@ class NotificationService {
           );
         }
         break;
+      case 'feedback_response':
+        AppLogger.info('Feedback reply notification: $title');
+        if (navigate) {
+          navigatorKey?.currentState?.pushNamed('/feedback');
+        }
+        break;
       case 'birthday':
         AppLogger.info('Birthday notification: $title');
         if (navigate) {
