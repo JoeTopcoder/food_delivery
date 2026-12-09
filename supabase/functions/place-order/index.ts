@@ -115,12 +115,13 @@ async function getTaxRateForLocation(
 
   const { data: regions } = await admin
     .from("delivery_regions")
-    .select("latitude, longitude, radius_km, polygon, tax_enabled, tax_rate")
+    .select("latitude, longitude, radius_km, polygon, tax_enabled, tax_rate, is_exclusion")
     .eq("is_active", true);
 
   if (!regions || regions.length === 0) return 0;
 
   for (const region of regions) {
+    if (region.is_exclusion) continue; // no-delivery areas carry no tax
     let inside = false;
     if (region.polygon && Array.isArray(region.polygon) && region.polygon.length >= 3) {
       inside = pointInPolygon(lat, lng, region.polygon as Array<{lat: number; lng: number}>);
@@ -143,17 +144,21 @@ async function addressInActiveZone(lat: number | null, lng: number | null): Prom
   if (lat == null || lng == null) return false; // no coordinates → not serviceable
   const { data: regions } = await admin
     .from("delivery_regions")
-    .select("latitude, longitude, radius_km, polygon")
+    .select("latitude, longitude, radius_km, polygon, is_exclusion")
     .eq("is_active", true);
   if (!regions || regions.length === 0) return true; // no zones → allow all
-  for (const region of regions) {
-    if (region.polygon && Array.isArray(region.polygon) && region.polygon.length >= 3) {
-      if (pointInPolygon(lat, lng, region.polygon as Array<{lat: number; lng: number}>)) return true;
-    } else if (haversineKm(lat, lng, region.latitude, region.longitude) <= region.radius_km) {
-      return true;
-    }
-  }
-  return false;
+
+  const contains = (r: { polygon?: unknown; latitude: number; longitude: number; radius_km: number }) =>
+    (r.polygon && Array.isArray(r.polygon) && r.polygon.length >= 3)
+      ? pointInPolygon(lat, lng, r.polygon as Array<{lat: number; lng: number}>)
+      : haversineKm(lat, lng, r.latitude, r.longitude) <= r.radius_km;
+
+  // A no-delivery (exclusion) area wins over any coverage it sits inside.
+  if (regions.some((r) => r.is_exclusion && contains(r))) return false;
+
+  const coverage = regions.filter((r) => !r.is_exclusion);
+  if (coverage.length === 0) return true; // only no-delivery areas → cover elsewhere
+  return coverage.some((r) => contains(r));
 }
 
 function pointInPolygon(lat: number, lng: number, polygon: Array<{lat: number; lng: number}>): boolean {

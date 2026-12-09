@@ -52,3 +52,14 @@ DateTime toJamaicaOf(dynamic v) {
   final dt = v is DateTime ? v : DateTime.parse(v.toString());
   return dt.toUtc().add(EstDateTime.offset);
 }
+
+/// Inverse of [toJamaicaOf]: interpret [wall]'s calendar fields (year…minute)
+/// as a Jamaica wall-clock time and return the matching UTC instant to STORE.
+///
+/// A date/time a user picks is Jamaica-local, but Supabase `timestamptz`
+/// columns need a real UTC instant. Passing a naive local DateTime straight to
+/// `toIso8601String()` drops the offset, so Postgres reads it as UTC and the
+/// time ends up 5 hours off. Use this at the point of saving a picked time.
+DateTime jamaicaWallClockToUtc(DateTime wall) =>
+    DateTime.utc(wall.year, wall.month, wall.day, wall.hour, wall.minute)
+        .subtract(EstDateTime.offset); // offset is −5h, so this adds 5h

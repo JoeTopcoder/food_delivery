@@ -402,7 +402,7 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
           .get(
             uri,
             headers: {
-              'User-Agent': 'HotBite/1.0 (support@hotbite.app)',
+              'User-Agent': 'HotBite/1.0 (sales@thehotbite.com)',
             },
           )
           .timeout(const Duration(seconds: 6));
@@ -611,7 +611,7 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
           .get(
             uri,
             headers: {
-              'User-Agent': 'HotBite/1.0 (support@hotbite.app)',
+              'User-Agent': 'HotBite/1.0 (sales@thehotbite.com)',
               'Accept-Language': 'en',
             },
           )

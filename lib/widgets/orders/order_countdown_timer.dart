@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
+import '../../utils/est_datetime.dart';
 
 /// A countdown timer widget that shows elapsed time since an order was placed,
 /// with a visual progress indicator toward the estimated completion time.
@@ -20,11 +21,17 @@ class OrderCountdownTimer extends StatefulWidget {
   /// If true, show a compact single-line version.
   final bool compact;
 
+  /// When set and still in the future, the order is scheduled for later — the
+  /// widget shows the scheduled time instead of a live prep countdown (which is
+  /// meaningless until the order is actually due). Stored/received in UTC.
+  final DateTime? scheduledFor;
+
   const OrderCountdownTimer({
     super.key,
     required this.orderedAt,
     this.estimatedMinutes,
     this.compact = false,
+    this.scheduledFor,
   });
 
   @override
@@ -38,14 +45,24 @@ class _OrderCountdownTimerState extends State<OrderCountdownTimer> {
   int get _totalMinutes => widget.estimatedMinutes ?? 45;
   Duration get _totalDuration => Duration(minutes: _totalMinutes);
 
+  /// The instant the countdown is measured from. For a scheduled order the
+  /// window ends at the scheduled time, so the base is that time minus the prep
+  /// window — the countdown runs toward the scheduled slot. ASAP orders count
+  /// from when they were placed.
+  DateTime get _baseTime {
+    final s = widget.scheduledFor;
+    if (s != null) return s.toUtc().subtract(_totalDuration);
+    return widget.orderedAt;
+  }
+
   @override
   void initState() {
     super.initState();
-    _elapsed = DateTime.now().difference(widget.orderedAt);
+    _elapsed = DateTime.now().toUtc().difference(_baseTime.toUtc());
     _timer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) {
         setState(() {
-          _elapsed = DateTime.now().difference(widget.orderedAt);
+          _elapsed = DateTime.now().toUtc().difference(_baseTime.toUtc());
         });
       }
     });
@@ -85,8 +102,60 @@ class _OrderCountdownTimerState extends State<OrderCountdownTimer> {
     return reds[math.min(steps, reds.length - 1)];
   }
 
+  /// True when the order is scheduled further out than the prep window, so the
+  /// countdown shouldn't have started yet — we show the scheduled slot instead.
+  /// Once the slot is within the prep window (e.g. 45 min), this flips false and
+  /// the live countdown toward the slot begins.
+  bool get _isScheduledFuture =>
+      widget.scheduledFor != null &&
+      widget.scheduledFor!.toUtc().isAfter(
+            DateTime.now().toUtc().add(_totalDuration),
+          );
+
+  Widget _buildScheduled() {
+    final when = widget.scheduledFor!.jmFormat("MMM d 'at' h:mm a");
+    const color = Color(0xFF6366F1); // indigo
+    if (widget.compact) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.event_rounded, size: 14, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(when,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+          ),
+        ],
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.event_rounded, size: 15, color: color),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text('Scheduled · $when',
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w700, color: color)),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_isScheduledFuture) return _buildScheduled();
     if (widget.compact) return _buildCompact();
     return _buildFull();
   }

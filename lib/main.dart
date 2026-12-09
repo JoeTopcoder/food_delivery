@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
 import 'dart:ui' show PlatformDispatcher;
 import 'package:app_tracking_transparency/app_tracking_transparency.dart';
@@ -111,6 +112,7 @@ import 'screens/admin/ai/admin_business_intelligence_screen.dart';
 import 'screens/admin/catalog/admin_restaurant_success_screen.dart';
 import 'screens/admin/people/admin_driver_performance_screen.dart';
 import 'screens/admin/ai/admin_menu_intelligence_screen.dart';
+import 'screens/admin/ai/admin_menu_photos_screen.dart';
 import 'screens/admin/marketing/admin_reputation_management_screen.dart';
 import 'screens/admin/ai/admin_ops_report_screen.dart';
 import 'screens/admin/marketing/admin_marketing_content_screen.dart';
@@ -459,6 +461,36 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   bool _startupHydrated = false;
   Timer? _sessionRefreshTimer;
+  AppLinks? _appLinks;
+  StreamSubscription<Uri>? _linkSub;
+
+  /// Host Rewards deep links: a scanned QR / tapped link of the form
+  /// https://thehotbite.com/host/HBHOST-XXXX (or any URI containing the code)
+  /// opens the claim screen with the code pre-filled. In-app scan still works
+  /// without this; it's the smooth path for a link opened outside the app.
+  Future<void> _initDeepLinks() async {
+    _appLinks = AppLinks();
+    try {
+      final initial = await _appLinks!.getInitialLink();
+      if (initial != null) _handleDeepLink(initial);
+    } catch (_) {/* no initial link */}
+    _linkSub = _appLinks!.uriLinkStream.listen(
+      _handleDeepLink,
+      onError: (_) {},
+    );
+  }
+
+  void _handleDeepLink(Uri uri) {
+    final match =
+        RegExp(r'HBHOST-[A-Za-z0-9]+', caseSensitive: false).firstMatch(uri.toString());
+    if (match == null) return;
+    final code = match.group(0)!.toUpperCase();
+    // Defer so the navigator exists even on a cold start.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _navigatorKey.currentState
+          ?.pushNamed('/host-referral-scan', arguments: code);
+    });
+  }
 
   void _startSessionTimer() {
     _sessionRefreshTimer?.cancel();
@@ -485,6 +517,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
 
     // Share navigator key with notification service for tap navigation
     NotificationService.navigatorKey = _navigatorKey;
+
+    // Host Rewards (and future) deep links.
+    unawaited(_initDeepLinks());
 
     ref.listenManual<AuthState>(authNotifierProvider, (previous, next) {
       final wasAuthenticated = previous?.isAuthenticated ?? false;
@@ -573,6 +608,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _sessionRefreshTimer?.cancel();
+    _linkSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -1393,6 +1429,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 builder: (context) => const RoleGuard(
                   allowedRoles: ['admin'],
                   child: AdminMenuIntelligenceScreen(),
+                ),
+              );
+            case '/admin-ai/menu-photos':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminMenuPhotosScreen(),
                 ),
               );
             case '/admin-ai/reputation':

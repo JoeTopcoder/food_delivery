@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import '../../../models/delivery/delivery_region_model.dart';
 import '../../../providers/delivery/delivery_region_provider.dart';
+import '../../../services/driver/delivery_region_service.dart';
 import '../../../utils/app_theme.dart';
 import '../../../utils/friendly_error.dart';
 import '../../../utils/app_feedback_widgets.dart';
@@ -22,6 +23,27 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
 
   final MapController _mapController = MapController();
   String? _selectedRegionId;
+
+  /// Dark red used everywhere a no-delivery (exclusion) area is shown.
+  static const _noDeliveryRed = Color(0xFF8B0000);
+
+  /// Coverage zone (non-exclusion polygon/circle) that geographically contains
+  /// [excl]'s centre — i.e. the delivery region a no-delivery area is tagged to.
+  DeliveryRegion? _parentZoneOf(
+    DeliveryRegion excl,
+    List<DeliveryRegion> all,
+  ) {
+    final c = excl.hasPolygon
+        ? _centroid(excl.polygon!)
+        : LatLng(excl.latitude, excl.longitude);
+    for (final z in all) {
+      if (z.isExclusion || z.id == excl.id) continue;
+      if (DeliveryRegionService.regionContains(z, c.latitude, c.longitude)) {
+        return z;
+      }
+    }
+    return null;
+  }
 
   @override
   void dispose() {
@@ -64,15 +86,18 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
             polygons: polygonRegions.map((r) {
               final isSelected = r.id == _selectedRegionId;
               final color = r.isExclusion
-                  ? const Color(0xFFEF4444)
+                  ? _noDeliveryRed
                   : r.isActive
                       ? const Color(0xFF10B981)
                       : const Color(0xFF9CA3AF);
               return Polygon(
                 points: r.polygon!,
-                color: color.withValues(alpha: isSelected ? 0.35 : 0.18),
-                borderColor: color.withValues(alpha: isSelected ? 1.0 : 0.6),
-                borderStrokeWidth: isSelected ? 3 : 1.5,
+                color: color.withValues(
+                    alpha: r.isExclusion
+                        ? (isSelected ? 0.55 : 0.40)
+                        : (isSelected ? 0.35 : 0.18)),
+                borderColor: color.withValues(alpha: isSelected ? 1.0 : 0.7),
+                borderStrokeWidth: isSelected ? 3 : 2,
               );
             }).toList(),
           ),
@@ -80,7 +105,7 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
             circles: circleRegions.map((r) {
               final isSelected = r.id == _selectedRegionId;
               final color = r.isExclusion
-                  ? const Color(0xFFEF4444)
+                  ? _noDeliveryRed
                   : r.isActive
                       ? const Color(0xFF10B981)
                       : const Color(0xFF9CA3AF);
@@ -88,9 +113,12 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
                 point: LatLng(r.latitude, r.longitude),
                 radius: r.radiusKm * 1000,
                 useRadiusInMeter: true,
-                color: color.withValues(alpha: isSelected ? 0.35 : 0.18),
-                borderColor: color.withValues(alpha: isSelected ? 1.0 : 0.6),
-                borderStrokeWidth: isSelected ? 3 : 1.5,
+                color: color.withValues(
+                    alpha: r.isExclusion
+                        ? (isSelected ? 0.55 : 0.40)
+                        : (isSelected ? 0.35 : 0.18)),
+                borderColor: color.withValues(alpha: isSelected ? 1.0 : 0.7),
+                borderStrokeWidth: isSelected ? 3 : 2,
               );
             }).toList(),
           ),
@@ -109,10 +137,16 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
                     _mapController.move(point, 12);
                   },
                   child: Icon(
-                    r.hasPolygon ? Icons.pentagon_outlined : Icons.location_on,
-                    color: r.isActive
-                        ? const Color(0xFF10B981)
-                        : const Color(0xFF9CA3AF),
+                    r.isExclusion
+                        ? Icons.block
+                        : (r.hasPolygon
+                            ? Icons.pentagon_outlined
+                            : Icons.location_on),
+                    color: r.isExclusion
+                        ? _noDeliveryRed
+                        : r.isActive
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFF9CA3AF),
                     size: 28,
                   ),
                 ),
@@ -124,25 +158,30 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
     );
   }
 
-  Widget _buildRegionCard(DeliveryRegion region) {
+  Widget _buildRegionCard(DeliveryRegion region, {bool nested = false}) {
     final isSelected = region.id == _selectedRegionId;
+    final excl = region.isExclusion;
+    final accent = excl ? _noDeliveryRed : const Color(0xFF10B981);
     final center = region.hasPolygon
         ? _centroid(region.polygon!)
         : LatLng(region.latitude, region.longitude);
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: EdgeInsets.only(bottom: 10, left: nested ? 24 : 0),
+      color: excl ? const Color(0xFFFBECEC) : null,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: isSelected
-            ? const BorderSide(color: Color(0xFF10B981), width: 2)
-            : BorderSide.none,
+            ? BorderSide(color: accent, width: 2)
+            : excl
+                ? BorderSide(color: _noDeliveryRed.withValues(alpha: 0.35))
+                : BorderSide.none,
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () {
           setState(() => _selectedRegionId = region.id);
-          _mapController.move(center, 12);
+          _mapController.move(center, nested ? 14 : 12);
         },
         child: Padding(
           padding: const EdgeInsets.all(14),
@@ -152,20 +191,25 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
               Row(
                 children: [
                   Icon(
-                    region.hasPolygon
-                        ? Icons.pentagon_outlined
-                        : Icons.map_rounded,
-                    color: region.isActive
-                        ? const Color(0xFF10B981)
-                        : const Color(0xFF9CA3AF),
+                    excl
+                        ? Icons.block
+                        : (region.hasPolygon
+                            ? Icons.pentagon_outlined
+                            : Icons.map_rounded),
+                    color: excl
+                        ? _noDeliveryRed
+                        : region.isActive
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFF9CA3AF),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       region.name,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
+                        color: excl ? _noDeliveryRed : null,
                       ),
                     ),
                   ),
@@ -283,20 +327,41 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
                 ),
               ),
               const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    size: 16,
-                    color: Colors.red,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Carve a no-delivery hole inside this coverage zone.
+                  if (!region.isExclusion)
+                    TextButton.icon(
+                      icon: const Icon(
+                        Icons.block,
+                        size: 16,
+                        color: Color(0xFFEF4444),
+                      ),
+                      label: const Text(
+                        'Add no-delivery area inside',
+                        style: TextStyle(
+                          color: Color(0xFFEF4444),
+                          fontSize: 12,
+                        ),
+                      ),
+                      onPressed: () => _addNoDeliveryInside(region),
+                    )
+                  else
+                    const SizedBox.shrink(),
+                  TextButton.icon(
+                    icon: const Icon(
+                      Icons.delete_outline,
+                      size: 16,
+                      color: Colors.red,
+                    ),
+                    label: const Text(
+                      'Delete',
+                      style: TextStyle(color: Colors.red, fontSize: 12),
+                    ),
+                    onPressed: () => _deleteRegion(region),
                   ),
-                  label: const Text(
-                    'Delete',
-                    style: TextStyle(color: Colors.red, fontSize: 12),
-                  ),
-                  onPressed: () => _deleteRegion(region),
-                ),
+                ],
               ),
             ],
           ),
@@ -461,6 +526,26 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
     }
   }
 
+  /// Opens the polygon picker focused on [parent], with the no-delivery toggle
+  /// already on, so admin can carve a no-delivery area inside an existing zone.
+  Future<void> _addNoDeliveryInside(DeliveryRegion parent) async {
+    final existing = ref.read(allRegionsProvider).valueOrNull ?? const [];
+    final center = parent.hasPolygon
+        ? _centroid(parent.polygon!)
+        : LatLng(parent.latitude, parent.longitude);
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => _RegionPolygonPicker(
+          existing: existing,
+          focus: center,
+          initialNoDelivery: true,
+          parentZoneName: parent.name,
+        ),
+      ),
+    );
+    if (result != null && mounted) await _saveFromPicker(result);
+  }
+
   Future<void> _openMapPicker(BuildContext ctx) async {
     final existing = ref.read(allRegionsProvider).valueOrNull ?? const [];
     final result = await Navigator.of(ctx).push<Map<String, dynamic>>(
@@ -468,32 +553,33 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
         builder: (_) => _RegionPolygonPicker(existing: existing),
       ),
     );
-    if (result != null && ctx.mounted) {
-      try {
-        final service = ref.read(deliveryRegionServiceProvider);
-        final isExclusion = result['isExclusion'] as bool? ?? false;
-        await service.create(
-          name: result['name'] as String,
-          latitude: result['latitude'] as double,
-          longitude: result['longitude'] as double,
-          radiusKm: result['radiusKm'] as double,
-          polygon: result['polygon'] as List<LatLng>?,
-          isExclusion: isExclusion,
+    if (result != null && ctx.mounted) await _saveFromPicker(result);
+  }
+
+  /// Persists a region/no-delivery area returned by [_RegionPolygonPicker].
+  Future<void> _saveFromPicker(Map<String, dynamic> result) async {
+    try {
+      final service = ref.read(deliveryRegionServiceProvider);
+      final isExclusion = result['isExclusion'] as bool? ?? false;
+      await service.create(
+        name: result['name'] as String,
+        latitude: result['latitude'] as double,
+        longitude: result['longitude'] as double,
+        radiusKm: result['radiusKm'] as double,
+        polygon: result['polygon'] as List<LatLng>?,
+        isExclusion: isExclusion,
+      );
+      ref.invalidate(allRegionsProvider);
+      if (mounted) {
+        AppSnackbar.success(
+          context,
+          isExclusion
+              ? 'No-delivery area "${result['name']}" added'
+              : 'Region "${result['name']}" saved',
         );
-        ref.invalidate(allRegionsProvider);
-        if (ctx.mounted) {
-          AppSnackbar.success(
-            ctx,
-            isExclusion
-                ? 'No-delivery area "${result['name']}" added'
-                : 'Region "${result['name']}" saved',
-          );
-        }
-      } catch (e) {
-        if (ctx.mounted) {
-          AppSnackbar.error(ctx, friendlyError(e));
-        }
       }
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
     }
   }
 
@@ -536,15 +622,49 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
               ],
             );
           }
+          // Group no-delivery areas under the coverage zone they sit inside.
+          final coverage = regions.where((r) => !r.isExclusion).toList();
+          final exclusions = regions.where((r) => r.isExclusion).toList();
+          final Map<String, List<DeliveryRegion>> childrenOf = {};
+          final orphans = <DeliveryRegion>[];
+          for (final e in exclusions) {
+            final parent = _parentZoneOf(e, regions);
+            if (parent == null) {
+              orphans.add(e);
+            } else {
+              (childrenOf[parent.id] ??= []).add(e);
+            }
+          }
+
+          final items = <Widget>[];
+          for (final zone in coverage) {
+            items.add(_buildRegionCard(zone));
+            for (final child in (childrenOf[zone.id] ?? const [])) {
+              items.add(_buildRegionCard(child, nested: true));
+            }
+          }
+          if (orphans.isNotEmpty) {
+            items.add(const Padding(
+              padding: EdgeInsets.fromLTRB(4, 8, 4, 4),
+              child: Text(
+                'No-delivery areas (outside any zone)',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF8B0000)),
+              ),
+            ));
+            items.addAll(orphans.map((e) => _buildRegionCard(e)));
+          }
+
           return Column(
             children: [
               Expanded(flex: 2, child: _buildMap(regions)),
               Expanded(
                 flex: 3,
-                child: ListView.builder(
+                child: ListView(
                   padding: const EdgeInsets.all(12),
-                  itemCount: regions.length,
-                  itemBuilder: (_, i) => _buildRegionCard(regions[i]),
+                  children: items,
                 ),
               ),
             ],
@@ -561,7 +681,23 @@ class _AdminRegionsScreenState extends ConsumerState<AdminRegionsScreen> {
 
 class _RegionPolygonPicker extends StatefulWidget {
   final List<DeliveryRegion> existing;
-  const _RegionPolygonPicker({this.existing = const []});
+
+  /// When set, the picker opens centered on this point (used to zoom straight
+  /// to the parent zone when adding a no-delivery area inside it).
+  final LatLng? focus;
+
+  /// Starting value of the "No-delivery area" toggle.
+  final bool initialNoDelivery;
+
+  /// Name of the zone a no-delivery area is being drawn inside — shown as a hint.
+  final String? parentZoneName;
+
+  const _RegionPolygonPicker({
+    this.existing = const [],
+    this.focus,
+    this.initialNoDelivery = false,
+    this.parentZoneName,
+  });
 
   @override
   State<_RegionPolygonPicker> createState() => _RegionPolygonPickerState();
@@ -574,7 +710,11 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
   final MapController _mapController = MapController();
   final List<LatLng> _points = [];
   final _nameCtrl = TextEditingController();
-  bool _noDelivery = false;
+  late bool _noDelivery = widget.initialNoDelivery;
+
+  /// Green while drawing a coverage region, dark red for a no-delivery area.
+  Color get _drawColor =>
+      _noDelivery ? const Color(0xFF8B0000) : const Color(0xFF10B981);
 
   @override
   void dispose() {
@@ -630,9 +770,11 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Draw Region',
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Text(
+          widget.parentZoneName != null
+              ? 'No-delivery area in ${widget.parentZoneName}'
+              : 'Draw Region',
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         backgroundColor: const Color(0xFF004E89),
         foregroundColor: Colors.white,
@@ -656,11 +798,14 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
-              initialCenter: widget.existing.isNotEmpty
-                  ? LatLng(widget.existing.first.latitude,
-                      widget.existing.first.longitude)
-                  : const LatLng(_defaultLat, _defaultLng),
-              initialZoom: widget.existing.isNotEmpty ? 12.5 : 11,
+              initialCenter: widget.focus ??
+                  (widget.existing.isNotEmpty
+                      ? LatLng(widget.existing.first.latitude,
+                          widget.existing.first.longitude)
+                      : const LatLng(_defaultLat, _defaultLng)),
+              initialZoom: widget.focus != null
+                  ? 14
+                  : (widget.existing.isNotEmpty ? 12.5 : 11),
               onTap: (_, point) => _addPoint(point),
             ),
             children: [
@@ -672,7 +817,7 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
                     .where((r) => r.hasPolygon)
                     .map((r) {
                   final c = r.isExclusion
-                      ? const Color(0xFFEF4444)
+                      ? const Color(0xFF8B0000)
                       : const Color(0xFF10B981);
                   return Polygon(
                     points: r.polygon!,
@@ -687,7 +832,7 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
                     .where((r) => !r.hasPolygon)
                     .map((r) {
                   final c = r.isExclusion
-                      ? const Color(0xFFEF4444)
+                      ? const Color(0xFF8B0000)
                       : const Color(0xFF10B981);
                   return CircleMarker(
                     point: LatLng(r.latitude, r.longitude),
@@ -704,8 +849,8 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
                   polygons: [
                     Polygon(
                       points: _points,
-                      color: const Color(0xFF10B981).withValues(alpha: 0.25),
-                      borderColor: const Color(0xFF10B981),
+                      color: _drawColor.withValues(alpha: 0.25),
+                      borderColor: _drawColor,
                       borderStrokeWidth: 2.5,
                     ),
                   ],
@@ -715,7 +860,7 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
                   if (_points.length >= 2)
                     Polyline(
                       points: [..._points, if (hasPolygon) _points.first],
-                      color: const Color(0xFF10B981),
+                      color: _drawColor,
                       strokeWidth: 2,
                       pattern: const StrokePattern.dotted(),
                     ),
@@ -731,9 +876,9 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
                     child: Container(
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: isFirst ? const Color(0xFF10B981) : Colors.white,
+                        color: isFirst ? _drawColor : Colors.white,
                         border: Border.all(
-                          color: const Color(0xFF10B981),
+                          color: _drawColor,
                           width: 2,
                         ),
                       ),
@@ -799,7 +944,9 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
                     controller: _nameCtrl,
                     decoration: InputDecoration(
                       labelText: 'Region Name',
-                      hintText: 'e.g. George Town',
+                      hintText: widget.parentZoneName != null
+                          ? 'e.g. ${widget.parentZoneName} — no-delivery'
+                          : 'e.g. George Town',
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -827,7 +974,7 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
                         style: TextStyle(
                           fontSize: 13,
                           color: hasPolygon
-                              ? const Color(0xFF10B981)
+                              ? _drawColor
                               : Theme.of(context).colorScheme.onSurfaceVariant,
                           fontWeight: FontWeight.w600,
                         ),
@@ -845,14 +992,12 @@ class _RegionPolygonPickerState extends State<_RegionPolygonPicker> {
                     width: double.infinity,
                     child: ElevatedButton.icon(
                       icon: const Icon(Icons.check, color: Colors.white),
-                      label: const Text(
-                        'Save Region',
-                        style: TextStyle(color: Colors.white),
+                      label: Text(
+                        _noDelivery ? 'Save No-Delivery Area' : 'Save Region',
+                        style: const TextStyle(color: Colors.white),
                       ),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: hasPolygon
-                            ? const Color(0xFF10B981)
-                            : Colors.grey,
+                        backgroundColor: hasPolygon ? _drawColor : Colors.grey,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),

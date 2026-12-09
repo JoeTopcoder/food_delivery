@@ -75,6 +75,7 @@ class DeliveryRegionService {
   }) async {
     final regions = await getActive();
     for (final region in regions) {
+      if (region.isExclusion) continue; // no-delivery areas carry no tax
       final inside = region.hasPolygon
           ? _pointInPolygon(lat, lng, region.polygon!)
           : _haversineKm(lat, lng, region.latitude, region.longitude) <=
@@ -91,18 +92,22 @@ class DeliveryRegionService {
     return (taxEnabled: false, taxRate: 0.0);
   }
 
-  /// Returns `true` when [lat]/[lng] falls inside **at least one** active
-  /// region.  If there are no active regions at all, delivery is allowed
-  /// everywhere (fail-open so existing setups keep working).
+  /// Returns `true` when [lat]/[lng] is serviceable: it must fall inside at
+  /// least one active **coverage** region and inside **no** active
+  /// **no-delivery (exclusion)** region. A no-delivery area wins over any
+  /// coverage it sits inside, so an address inside one is never serviceable.
+  /// If there are no active coverage regions at all, delivery is allowed
+  /// everywhere (fail-open so existing setups keep working) — but an explicit
+  /// no-delivery area still blocks.
   Future<bool> isInsideActiveRegion(double lat, double lng) async {
     final regions = await getActive();
-    if (regions.isEmpty) return true; // no regions configured → allow all
-    return regions.any((r) {
-      if (r.hasPolygon) {
-        return _pointInPolygon(lat, lng, r.polygon!);
-      }
-      return _haversineKm(lat, lng, r.latitude, r.longitude) <= r.radiusKm;
-    });
+    // Any no-delivery area containing the point blocks delivery outright.
+    if (regions.any((r) => r.isExclusion && regionContains(r, lat, lng))) {
+      return false;
+    }
+    final coverage = regions.where((r) => !r.isExclusion).toList();
+    if (coverage.isEmpty) return true; // no coverage zones configured → allow all
+    return coverage.any((r) => regionContains(r, lat, lng));
   }
 
   /// Whether [lat]/[lng] falls inside [region] — its drawn polygon when it has

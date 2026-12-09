@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order to your stay — HotBite</title>
+<meta name="description" content="Order food & groceries to your stay with HotBite. Scan, download, and get your welcome reward.">
+<style>
+  :root { --fg:#1e293b; --muted:#64748b; --accent:#ff5a1f; --accent2:#e04a12; --bg:#ffffff; --card:#f8fafc; --border:#e2e8f0; --ok:#10b981; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:linear-gradient(160deg,#fff 0%,#fff6f1 100%); color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.6; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:480px; margin:0 auto; padding:40px 22px 64px; text-align:center; }
+  .logo { font-size:1.6rem; font-weight:800; letter-spacing:-.5px; color:var(--accent); }
+  .logo span { color:var(--fg); }
+  h1 { font-size:1.7rem; margin:26px 0 8px; line-height:1.25; }
+  .sub { color:var(--muted); font-size:1.02rem; margin:0 0 26px; }
+  .reward { background:#fff; border:1px solid var(--border); border-radius:16px; padding:18px 20px; margin:0 0 24px;
+    box-shadow:0 4px 18px rgba(0,0,0,.05); }
+  .reward .big { font-size:1.35rem; font-weight:800; color:var(--ok); }
+  .reward .lbl { color:var(--muted); font-size:.9rem; }
+  .code-card { background:var(--card); border:1px dashed var(--accent); border-radius:14px; padding:16px; margin:0 0 24px; }
+  .code-card .lbl { font-size:.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .code { font-size:1.5rem; font-weight:800; letter-spacing:1px; margin:4px 0 10px; word-break:break-all; }
+  .copy { background:none; border:1px solid var(--border); border-radius:8px; padding:7px 14px; font-size:.86rem;
+    color:var(--fg); cursor:pointer; }
+  .copy:active { transform:scale(.97); }
+  .btn { display:block; width:100%; padding:16px; border-radius:14px; font-size:1.05rem; font-weight:700;
+    text-decoration:none; margin:0 0 12px; border:none; cursor:pointer; }
+  .btn-primary { background:var(--accent); color:#fff; box-shadow:0 6px 18px rgba(255,90,31,.35); }
+  .btn-secondary { background:#fff; color:var(--fg); border:1px solid var(--border); }
+  .steps { text-align:left; margin:30px 0 0; padding:22px; background:#fff; border:1px solid var(--border); border-radius:16px; }
+  .steps h2 { font-size:1rem; margin:0 0 14px; }
+  .step { display:flex; gap:12px; margin:0 0 14px; align-items:flex-start; }
+  .step:last-child { margin-bottom:0; }
+  .num { flex:0 0 26px; height:26px; border-radius:50%; background:var(--accent); color:#fff; font-weight:700;
+    display:flex; align-items:center; justify-content:center; font-size:.85rem; }
+  .step p { margin:0; font-size:.95rem; }
+  footer { margin-top:34px; color:var(--muted); font-size:.8rem; }
+  footer a { color:var(--accent); }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="logo">Hot<span>Bite</span></div>
+
+  <h1>Order food &amp; groceries<br>to your stay 🏠</h1>
+  <p class="sub">Your host set up HotBite delivery for guests. Download the app and get your welcome reward on your first orders.</p>
+
+  <div class="reward">
+    <div class="big">20% back</div>
+    <div class="lbl">welcome cashback on your first 2 orders, straight to your HotBite wallet</div>
+  </div>
+
+  <div class="code-card">
+    <div class="lbl">Your host code</div>
+    <div class="code" id="code">HBHOST-…</div>
+    <button class="copy" id="copyBtn" onclick="copyCode()">Copy code</button>
+  </div>
+
+  <a class="btn btn-primary" id="installBtn" href="#">Get the HotBite app</a>
+  <button class="btn btn-secondary" id="openBtn" onclick="openApp()">I already have the app</button>
+
+  <div class="steps">
+    <h2>How it works</h2>
+    <div class="step"><div class="num">1</div><p>Download HotBite and create your account.</p></div>
+    <div class="step"><div class="num">2</div><p>Go to <strong>Profile → Enter a referral code</strong> and enter your host code above (or scan the QR again from inside the app).</p></div>
+    <div class="step"><div class="num">3</div><p>Order to your stay. Your welcome cashback is applied automatically.</p></div>
+  </div>
+
+  <footer>
+    HotBite Delivery Limited · <a href="https://thehotbite.com">thehotbite.com</a><br>
+    Need help? <a href="mailto:sales@thehotbite.com">sales@thehotbite.com</a>
+  </footer>
+</div>
+
+<script>
+  // ── Config ────────────────────────────────────────────────────────────────
+  // Android package is fixed. Fill IOS_APP_ID once the App Store listing is live
+  // (e.g. "id6501234567"); until then iOS users are sent to the website.
+  var ANDROID_PKG = "com.quickdash.app";
+  var IOS_APP_ID  = "";            // e.g. "id6501234567"
+  var WEB_FALLBACK = "https://thehotbite.com";
+  var APPLINK_BASE = "https://thehotbite.com/host/"; // verified App Link opens the app directly
+
+  // ── Extract the host code from /host/HBHOST-XXXX or ?c=HBHOST-XXXX ──────────
+  function extractCode() {
+    var m = (location.pathname + location.search).match(/HBHOST-[A-Za-z0-9]+/i);
+    return m ? m[0].toUpperCase() : null;
+  }
+  var CODE = extractCode();
+  if (CODE) { document.getElementById("code").textContent = CODE; }
+  else { document.querySelector(".code-card").classList.add("hidden"); }
+
+  // ── Platform detection ──────────────────────────────────────────────────────
+  var ua = navigator.userAgent || "";
+  var isIOS = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+  var isAndroid = /Android/.test(ua);
+
+  function storeUrl() {
+    if (isAndroid) {
+      // referrer lets the app read the code from the Play install referrer later
+      return "https://play.google.com/store/apps/details?id=" + ANDROID_PKG +
+             (CODE ? "&referrer=" + encodeURIComponent("host_" + CODE) : "");
+    }
+    if (isIOS && IOS_APP_ID) {
+      return "https://apps.apple.com/app/" + IOS_APP_ID;
+    }
+    return WEB_FALLBACK;
+  }
+
+  document.getElementById("installBtn").setAttribute("href", storeUrl());
+
+  function copyCode() {
+    if (!CODE) return;
+    navigator.clipboard && navigator.clipboard.writeText(CODE);
+    var b = document.getElementById("copyBtn");
+    b.textContent = "Copied ✓";
+    setTimeout(function(){ b.textContent = "Copy code"; }, 1800);
+  }
+
+  // Try to open the installed app via the verified App Link; if nothing happens
+  // (app not installed), fall back to the store after a short delay.
+  function openApp() {
+    if (!CODE) { window.location = storeUrl(); return; }
+    var start = Date.now();
+    var timer = setTimeout(function(){
+      // If we're still here ~1.2s later the app almost certainly isn't installed.
+      if (Date.now() - start < 2000) window.location = storeUrl();
+    }, 1200);
+    window.location = APPLINK_BASE + CODE;
+    // visibilitychange cancels the fallback when the app actually opens
+    document.addEventListener("visibilitychange", function(){
+      if (document.hidden) clearTimeout(timer);
+    });
+  }
+</script>
+</body>
+</html>

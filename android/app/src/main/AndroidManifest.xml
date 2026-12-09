@@ -80,6 +80,17 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="quickdash" android:host="payment-result" />
             </intent-filter>
+            <!-- Host Rewards App Link: https://thehotbite.com/host/HBHOST-XXXX
+                 opens the app directly to claim the referral. Requires the
+                 matching /.well-known/assetlinks.json on thehotbite.com for
+                 autoVerify to succeed (template committed under
+                 hosting/vercel/.well-known/assetlinks.json). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="thehotbite.com" android:pathPrefix="/host" />
+            </intent-filter>
         </activity>
 
         <!-- FCM default notification channel -->

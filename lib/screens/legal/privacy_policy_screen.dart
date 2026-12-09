@@ -82,7 +82,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
               '• Withdraw consent for data processing where consent is the basis.\n'
               '• Data portability.\n'
               '• Lodge a complaint with a data protection authority.\n\n'
-              'To exercise any of these rights, contact us at support@hotbite.app or use the in-app Data Deletion Request feature.',
+              'To exercise any of these rights, contact us at sales@thehotbite.com or use the in-app Data Deletion Request feature.',
         ),
         LegalSection(
           heading: '8. Security',
@@ -92,7 +92,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
         LegalSection(
           heading: '9. Children\'s Privacy',
           body:
-              'Our Service is not intended for children under the age of 13. We do not knowingly collect personal information from children under 13. If you believe a child has provided us with personal information, contact us at support@hotbite.app and we will promptly delete it.',
+              'Our Service is not intended for children under the age of 13. We do not knowingly collect personal information from children under 13. If you believe a child has provided us with personal information, contact us at sales@thehotbite.com and we will promptly delete it.',
         ),
         LegalSection(
           heading: '10. Third-Party Links',
@@ -109,7 +109,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
           body:
               'If you have questions about this Privacy Policy or our data practices, contact us at:\n\n'
               'HotBite Delivery Limited\n'
-              'Email: support@hotbite.app\n'
+              'Email: sales@thehotbite.com\n'
               'App: Settings → Contact Support',
         ),
       ],

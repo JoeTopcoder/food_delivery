@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/host/:code", "destination": "/host/index.html" }
+  ]
+}

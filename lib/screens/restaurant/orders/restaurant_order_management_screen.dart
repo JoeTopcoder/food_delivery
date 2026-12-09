@@ -764,6 +764,7 @@ class _OrderCardState extends ConsumerState<_OrderCard> {
               OrderCountdownTimer(
                 orderedAt: order.orderedAt,
                 estimatedMinutes: order.estimatedPrepMinutes,
+                scheduledFor: order.scheduledFor,
               ),
             ],
 

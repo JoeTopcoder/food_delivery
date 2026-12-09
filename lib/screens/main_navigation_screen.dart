@@ -550,6 +550,7 @@ class OrdersScreen extends ConsumerWidget {
                 statusColor: _getStatusColor(order.status),
                 orderedAt: order.orderedAt,
                 estimatedPrepMinutes: order.estimatedPrepMinutes,
+                scheduledFor: order.scheduledFor,
                 isActive: true,
                 onTap: () => Navigator.pushNamed(
                   context,
@@ -699,6 +700,7 @@ class _OrderCard extends StatelessWidget {
   final VoidCallback? onCancel;
   final DateTime? orderedAt;
   final int? estimatedPrepMinutes;
+  final DateTime? scheduledFor;
   final bool isActive;
 
   const _OrderCard({
@@ -712,6 +714,7 @@ class _OrderCard extends StatelessWidget {
     this.onCancel,
     this.orderedAt,
     this.estimatedPrepMinutes,
+    this.scheduledFor,
     this.isActive = false,
   });
 
@@ -809,6 +812,7 @@ class _OrderCard extends StatelessWidget {
                           child: OrderCountdownTimer(
                             orderedAt: orderedAt!,
                             estimatedMinutes: estimatedPrepMinutes,
+                            scheduledFor: scheduledFor,
                             compact: true,
                           ),
                         ),

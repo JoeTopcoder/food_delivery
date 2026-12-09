@@ -336,7 +336,7 @@ class _OrderCardState extends ConsumerState<_OrderCard> {
 
             if (order.status != AppConstants.orderDelivered && order.status != AppConstants.orderCancelled) ...[
               const SizedBox(height: 8),
-              OrderCountdownTimer(orderedAt: order.orderedAt, estimatedMinutes: order.estimatedPrepMinutes),
+              OrderCountdownTimer(orderedAt: order.orderedAt, estimatedMinutes: order.estimatedPrepMinutes, scheduledFor: order.scheduledFor),
             ],
 
             const Divider(height: 20),

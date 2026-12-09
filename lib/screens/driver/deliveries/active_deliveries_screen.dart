@@ -948,6 +948,7 @@ class _DeliveryCard extends ConsumerWidget {
             child: OrderCountdownTimer(
               orderedAt: delivery.orderedAt,
               estimatedMinutes: delivery.estimatedPrepMinutes,
+              scheduledFor: delivery.scheduledFor,
             ),
           ),
 

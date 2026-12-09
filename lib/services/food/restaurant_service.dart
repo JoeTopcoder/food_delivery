@@ -47,8 +47,15 @@ class RestaurantService {
     final lat = originLat, lng = originLng;
     if (lat == null || lng == null) return all;
 
+    // A no-delivery (exclusion) area the customer sits inside blocks everything,
+    // even if the same point is also covered by a delivery zone.
+    final blocked = regions.any((z) =>
+        z.isExclusion && DeliveryRegionService.regionContains(z, lat, lng));
+    if (blocked) return const [];
+
     final custZones = regions
-        .where((z) => DeliveryRegionService.regionContains(z, lat, lng))
+        .where((z) =>
+            !z.isExclusion && DeliveryRegionService.regionContains(z, lat, lng))
         .toList();
     if (custZones.isEmpty) return all; // address in no zone → radius decides
 

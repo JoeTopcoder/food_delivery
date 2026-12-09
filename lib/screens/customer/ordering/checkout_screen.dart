@@ -957,8 +957,12 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                     if (isClosed && _scheduledAt == null) {
                       final earliest = restaurant.nextSchedulableTime;
                       if (earliest != null) {
+                        // nextSchedulableTime is Jamaica wall-clock → store the
+                        // matching UTC instant.
                         Future.microtask(
-                          () => setState(() => _scheduledAt = earliest),
+                          () => setState(
+                            () => _scheduledAt = jamaicaWallClockToUtc(earliest),
+                          ),
                         );
                       }
                     }
@@ -1023,7 +1027,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                   subtitle: _scheduledAt != null
                                       ? DateFormat(
                                           'MMM d, h:mm a',
-                                        ).format(_scheduledAt!)
+                                        ).format(toJamaicaOf(_scheduledAt!))
                                       : 'Pick time',
                                   selected: _scheduledAt != null || isClosed,
                                   onTap: () =>
@@ -2158,18 +2162,22 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
   Future<void> _pickSchedule({Restaurant? restaurant}) async {
     final now = DateTime.now();
     final isClosed = restaurant != null && !restaurant.isCurrentlyOpen;
-    final earliest = isClosed
-        ? restaurant.nextSchedulableTime ?? now.add(const Duration(hours: 1))
-        : now.add(const Duration(hours: 1));
+    // Minimum lead time before a scheduled order can start.
+    final earliest = now.add(const Duration(hours: 1));
 
-    // firstDate must be at least the earliest schedulable time
-    final firstDate = isClosed
-        ? DateTime(earliest.year, earliest.month, earliest.day)
-        : DateTime(now.year, now.month, now.day);
+    // Always allow scheduling from TODAY. Even when the store is closed right
+    // now, the customer can still schedule for later today (or any day) — the
+    // server accepts scheduled orders for closed stores. We only use the store's
+    // next opening as a helpful default, never as a floor on the date.
+    final firstDate = DateTime(now.year, now.month, now.day);
+    final suggested = isClosed
+        ? (restaurant.nextSchedulableTime ?? earliest)
+        : earliest;
+    final initialDate = suggested.isBefore(firstDate) ? firstDate : suggested;
 
     final date = await showDatePicker(
       context: context,
-      initialDate: earliest,
+      initialDate: initialDate,
       firstDate: firstDate,
       lastDate: now.add(const Duration(days: 7)),
     );
@@ -2209,7 +2217,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
       }
     }
 
-    setState(() => _scheduledAt = chosen);
+    // `chosen` is Jamaica wall-clock; store the matching UTC instant so it
+    // round-trips correctly through Supabase and the Jamaica-time display.
+    setState(() => _scheduledAt = jamaicaWallClockToUtc(chosen));
   }
 
   /// Popup shown at checkout when the delivery address is outside HotBite's

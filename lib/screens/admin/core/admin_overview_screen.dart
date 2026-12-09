@@ -234,6 +234,7 @@ class AdminOverviewScreen extends ConsumerWidget {
       _Tool('Cooking Gas', Icons.propane_tank_rounded, '/gas-admin'),
       _Tool('HotBite Picks', Icons.local_fire_department_rounded, '/admin-hotbite-picks'),
       _Tool('Menu Word Filter', Icons.filter_alt_rounded, '/admin-menu-filters'),
+      _Tool('AI Menu Photos', Icons.image_search_rounded, '/admin-ai/menu-photos'),
       _Tool('HotBite+', Icons.workspace_premium_rounded, '/admin-mealhub'),
       _Tool('Meal Plans', Icons.lunch_dining_rounded, '/admin-meal-plans'),
       _Tool('Driver Priority', Icons.star_rounded, '/admin-driver-priority'),

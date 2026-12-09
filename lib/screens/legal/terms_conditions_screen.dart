@@ -23,7 +23,7 @@ class TermsConditionsScreen extends StatelessWidget {
         LegalSection(
           heading: '3. Account Registration',
           body:
-              'You must create an account to access most features. You are responsible for maintaining the confidentiality of your credentials and for all activity under your account. Notify us immediately at support@hotbite.app if you suspect unauthorized access.',
+              'You must create an account to access most features. You are responsible for maintaining the confidentiality of your credentials and for all activity under your account. Notify us immediately at sales@thehotbite.com if you suspect unauthorized access.',
         ),
         LegalSection(
           heading: '4. Customer Responsibilities',
@@ -121,7 +121,7 @@ class TermsConditionsScreen extends StatelessWidget {
         LegalSection(
           heading: '18. Contact',
           body:
-              'Questions about these Terms? Contact us at support@hotbite.app or via Settings → Contact Support.',
+              'Questions about these Terms? Contact us at sales@thehotbite.com or via Settings → Contact Support.',
         ),
       ],
     );

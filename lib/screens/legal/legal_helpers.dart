@@ -71,7 +71,10 @@ class _SectionTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          SelectableText(
+          // Plain Text (not SelectableText): inside a scroll view SelectableText
+          // captures the vertical drag for text selection, which blocks the
+          // ListView from scrolling and makes long policies feel "stuck".
+          Text(
             section.body,
             style: TextStyle(
               fontSize: 14,

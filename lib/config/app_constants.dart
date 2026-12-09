@@ -53,7 +53,7 @@
   // ── Compliance / Legal ────────────────────────────────────────────────────
   static const String appDisplayName = 'HotBite';
   static const String businessLegalName = 'HotBite Delivery Limited';
-  static const String supportEmailAddress = 'support@hotbite.app';
+  static const String supportEmailAddress = 'sales@thehotbite.com';
   static const String supportPhoneDisplay = 'TODO_CONFIGURE';
   static const String supportWhatsAppDisplay = 'TODO_CONFIGURE';
   static const String businessAddress = 'TODO_CONFIGURE';
@@ -226,6 +226,11 @@
   static const double stripeFixedFee = 46.50; // processor per-transaction (JMD)
   static const double platformFlatFee = 155.00; // platform margin (JMD)
 
+  /// Hard ceiling on the customer-facing service fee (JMD). The fee grows with
+  /// basket size via the percentage component, but it must never exceed this —
+  /// a large order should not be punished with a runaway service fee.
+  static const double serviceFeeCap = 650.00;
+
   /// Customer-facing platform service fee.
   ///
   /// Recovers Stripe's cut plus the platform's flat margin. Stripe charges its
@@ -247,7 +252,9 @@
     final fee =
         ((base * stripeFeeRate) + stripeFixedFee + platformFlatFee) /
         (1 - stripeFeeRate);
-    return double.parse(fee.toStringAsFixed(2));
+    // Never charge more than the cap, no matter how large the basket is.
+    final capped = fee > serviceFeeCap ? serviceFeeCap : fee;
+    return double.parse(capped.toStringAsFixed(2));
   }
 
   /// Stripe processing portion only (for reporting).

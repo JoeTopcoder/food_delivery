@@ -13,6 +13,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import '../../../config/app_constants.dart';
 import '../../../config/supabase_config.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../utils/est_datetime.dart';
 import '../../../models/user/address_model.dart';
 import '../../../models/money/saved_card_model.dart';
 import '../../../providers/auth_user/auth_provider.dart';
@@ -370,13 +371,11 @@ class _MultiRestaurantCheckoutScreenState
       initialTime: TimeOfDay(hour: earliest.hour, minute: earliest.minute),
     );
     if (time == null) return;
+    // Picked fields are Jamaica wall-clock; store the matching UTC instant so
+    // Supabase (and the app's Jamaica-time display) read it back correctly.
     setState(() {
-      _scheduledAt = DateTime(
-        date.year,
-        date.month,
-        date.day,
-        time.hour,
-        time.minute,
+      _scheduledAt = jamaicaWallClockToUtc(
+        DateTime(date.year, date.month, date.day, time.hour, time.minute),
       );
     });
   }
@@ -631,7 +630,7 @@ class _MultiRestaurantCheckoutScreenState
                           subtitle: _scheduledAt != null
                               ? DateFormat(
                                   'MMM d, h:mm a',
-                                ).format(_scheduledAt!)
+                                ).format(toJamaicaOf(_scheduledAt!))
                               : 'Pick time',
                           selected: _scheduledAt != null,
                           onTap: _pickSchedule,

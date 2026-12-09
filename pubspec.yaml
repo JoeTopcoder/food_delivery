@@ -97,6 +97,7 @@ dependencies:
 
   # Social sharing — 13.1.0 fixes KGP (Built-in Kotlin migration)
   share_plus: ^13.1.0
+  app_links: ^7.2.0
 
   # QR Code (for orders)
   qr_flutter: ^4.1.0

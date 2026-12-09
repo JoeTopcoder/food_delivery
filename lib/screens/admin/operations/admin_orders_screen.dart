@@ -646,18 +646,79 @@ class _OrderCard extends StatelessWidget {
               ],
             ),
 
+            const SizedBox(height: 8),
+            // Fulfilment type: ASAP vs Scheduled (with the Jamaica-time slot).
+            Builder(builder: (_) {
+              final schedRaw = order['scheduled_for'];
+              final sched = schedRaw != null
+                  ? DateTime.tryParse(schedRaw.toString())
+                  : null;
+              final isScheduled =
+                  (order['is_scheduled'] == true) && sched != null;
+              final color = isScheduled
+                  ? const Color(0xFF6366F1)
+                  : const Color(0xFF10B981);
+              final label = isScheduled
+                  ? 'Scheduled · ${sched.jmFormat("MMM d 'at' h:mm a")}'
+                  : 'ASAP';
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: color.withValues(alpha: 0.30)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                          isScheduled
+                              ? Icons.event_rounded
+                              : Icons.bolt_rounded,
+                          size: 15,
+                          color: color),
+                      const SizedBox(width: 6),
+                      Text(label,
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: color)),
+                    ],
+                  ),
+                ),
+              );
+            }),
+
             const SizedBox(height: 12),
             Divider(height: 1, color: Theme.of(context).dividerColor),
             const SizedBox(height: 10),
 
-            // Countdown timer (active orders only)
+            // Countdown timer (active orders only). For an order scheduled
+            // further out than the prep window, the countdown is hidden (the
+            // Scheduled chip shows the slot). Once the slot is within the prep
+            // window, the live countdown toward it appears.
             if (orderedAt != null &&
                 status != 'delivered' &&
-                status != 'cancelled') ...[
+                status != 'cancelled' &&
+                !(order['is_scheduled'] == true &&
+                    order['scheduled_for'] != null &&
+                    (DateTime.tryParse(order['scheduled_for'].toString())
+                            ?.toUtc()
+                            .isAfter(DateTime.now().toUtc().add(Duration(
+                                minutes:
+                                    (order['estimated_prep_minutes'] as int?) ??
+                                        45))) ??
+                        false))) ...[
               OrderCountdownTimer(
                 orderedAt: orderedAt,
                 estimatedMinutes:
                     (order['estimated_prep_minutes'] as int?) ?? 45,
+                scheduledFor: order['scheduled_for'] != null
+                    ? DateTime.tryParse(order['scheduled_for'].toString())
+                    : null,
               ),
               const SizedBox(height: 10),
             ],
@@ -2726,6 +2787,7 @@ class _AdminOrderOptionsButton extends StatelessWidget {
       (Icons.credit_card_rounded, 'Credit Card History', () async => _cardHistory(context)),
       (Icons.add_card_rounded, 'Adjust Wallet', () async => _adjustWallet(context)),
       (Icons.edit_note_rounded, 'Edit Order', () async => _editOrder(context)),
+      (Icons.schedule_rounded, 'Reschedule Order', () => _reschedule(context)),
       (Icons.local_shipping_rounded, 'Edit Delivery Fee', () => _editDeliveryFee(context)),
       (Icons.payments_rounded, 'Change Payment Method', () => _changePayment(context)),
       (Icons.money_off_rounded, 'Block / Allow Cash Payment', () => _toggleCash(context)),
@@ -2872,6 +2934,75 @@ class _AdminOrderOptionsButton extends StatelessWidget {
   void _adjustWallet(BuildContext context) {
     if (_userId == null) return;
     AdminWalletAdjustSheet.show(context, userId: _userId!, customerName: _customerName);
+  }
+
+  // ── Reschedule order ──
+  // Lets admin set a new scheduled delivery/pickup time. The admin picks a
+  // Jamaica wall-clock date+time; we store it as the matching UTC instant
+  // (Jamaica is UTC−5 all year), which is how the app reads scheduled_for.
+  Future<void> _reschedule(BuildContext context) async {
+    // Work in plain (field-based) Jamaica wall-clock DateTimes for the pickers.
+    // Mixing UTC-flagged DateTimes (from toJamaicaOf / EstDateTime.now) with the
+    // local firstDate confuses showDatePicker, so flatten everything to local
+    // calendar values and convert to UTC only when saving.
+    final nowJ = EstDateTime.now();
+    final nowLocal =
+        DateTime(nowJ.year, nowJ.month, nowJ.day, nowJ.hour, nowJ.minute);
+    final todayLocal = DateTime(nowJ.year, nowJ.month, nowJ.day);
+
+    final existing = order['scheduled_for'];
+    DateTime? seedLocal;
+    if (existing != null) {
+      final j = toJamaicaOf(existing);
+      seedLocal = DateTime(j.year, j.month, j.day, j.hour, j.minute);
+    }
+    // Default to the existing slot if it's still in the future, else to ~1 hour
+    // from now today — so same-day is always the natural default.
+    final defaultLocal = (seedLocal != null && seedLocal.isAfter(nowLocal))
+        ? seedLocal
+        : nowLocal.add(const Duration(hours: 1));
+
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: defaultLocal,
+      firstDate: todayLocal,
+      lastDate: todayLocal.add(const Duration(days: 60)),
+      helpText: 'Reschedule date (Jamaica time)',
+    );
+    if (pickedDate == null || !context.mounted) return;
+
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime:
+          TimeOfDay(hour: defaultLocal.hour, minute: defaultLocal.minute),
+      helpText: 'Reschedule time (Jamaica time)',
+    );
+    if (pickedTime == null || !context.mounted) return;
+
+    // Jamaica wall-clock -> UTC instant to store. Field-based, so it does not
+    // depend on the device's timezone. The server (admin_reschedule_order)
+    // validates "not in the past" against its own authoritative clock, so a
+    // skewed device clock can't wrongly block a valid same-day time here.
+    final pickedJ = DateTime(
+      pickedDate.year, pickedDate.month, pickedDate.day,
+      pickedTime.hour, pickedTime.minute,
+    );
+    final utcInstant = jamaicaWallClockToUtc(pickedJ);
+
+    try {
+      await _rpc('admin_reschedule_order', {
+        'p_order_id': _orderId,
+        'p_scheduled_for': utcInstant.toIso8601String(),
+      });
+      if (!context.mounted) return;
+      _toast(context,
+          'Rescheduled to ${utcInstant.jmFormat("MMM d 'at' h:mm a")}');
+      order['scheduled_for'] = utcInstant.toIso8601String();
+      order['is_scheduled'] = true;
+      onChanged?.call();
+    } catch (e) {
+      if (context.mounted) _toast(context, friendlyError(e), err: true);
+    }
   }
 
   // ── Edit delivery fee ──

@@ -179,6 +179,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                 child: OrderCountdownTimer(
                   orderedAt: order.orderedAt,
                   estimatedMinutes: order.estimatedPrepMinutes,
+                  scheduledFor: order.scheduledFor,
                 ),
               ),
 

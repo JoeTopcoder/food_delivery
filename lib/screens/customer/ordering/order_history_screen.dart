@@ -484,6 +484,7 @@ class _OrderCard extends ConsumerWidget {
                     child: OrderCountdownTimer(
                       orderedAt: order.orderedAt,
                       estimatedMinutes: order.estimatedPrepMinutes,
+                      scheduledFor: order.scheduledFor,
                       compact: true,
                     ),
                   ),

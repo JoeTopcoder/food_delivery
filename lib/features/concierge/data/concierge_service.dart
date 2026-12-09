@@ -188,9 +188,10 @@ class ConciergeService {
         .maybeSingle();
     final v = row?['scheduled_for'];
     if (v == null) return null;
-    // Stored as a UTC instant (e.g. 22:00Z = 5 PM Jamaica). Convert to local so
-    // checkout displays and submits it the same way its manual picker does.
-    return DateTime.tryParse(v.toString())?.toLocal();
+    // Stored as a UTC instant (e.g. 22:00Z = 5 PM Jamaica). Keep it as UTC so it
+    // round-trips the same way checkout's manual picker now stores times (a true
+    // UTC instant, displayed in Jamaica time).
+    return DateTime.tryParse(v.toString())?.toUtc();
   }
 
   /// The draft's restaurant, needed to detect a cart conflict before applying.
