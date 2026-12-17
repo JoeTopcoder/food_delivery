@@ -184,6 +184,11 @@ class AppConfigService {
       'min_delivery_fee',
       AppConstants.minDeliveryFee,
     );
+    AppConstants.maxDeliveryFee = _double(
+      c,
+      'delivery_max_fee',
+      AppConstants.maxDeliveryFee,
+    );
     AppConstants.driverBonusPerOrder = _double(
       c,
       'driver_bonus_per_order',

@@ -117,7 +117,7 @@ Deno.serve(async (request) => {
     }
 
     // Fetch config values (including new driver_pay_percent + min_delivery_fee)
-    const [baseFee, perMileFee, perMileFeePeak, baseMiles, maxKm, globalSurgeMultiplier, defaultFee, driverPayPercent, minFee, peakStart, peakEnd, peakStart2, peakEnd2] = await Promise.all([
+    const [baseFee, perMileFee, perMileFeePeak, baseMiles, maxKm, globalSurgeMultiplier, defaultFee, driverPayPercent, minFee, maxFee, peakStart, peakEnd, peakStart2, peakEnd2] = await Promise.all([
       getConfig("delivery_base_fee", 3.0),
       getConfig("delivery_per_mile_fee", 2.0),
       getConfig("delivery_per_mile_fee_peak", 2.5),
@@ -127,11 +127,14 @@ Deno.serve(async (request) => {
       getConfig("default_delivery_fee", 5.0),
       getConfig("driver_pay_percent", 0.80),
       getConfig("min_delivery_fee", 3.0),
+      getConfig("delivery_max_fee", 1250),
       getConfig("peak_hours_start", 11),
       getConfig("peak_hours_end", 14),
       getConfig("peak_hours_start_2", 18),
       getConfig("peak_hours_end_2", 21),
     ]);
+    // Hard cap on the delivery fee (0/NaN disables the cap).
+    const capFee = (f: number) => (maxFee > 0 && Number.isFinite(maxFee)) ? Math.min(f, maxFee) : f;
 
     // Check if current hour is within a peak window
     const currentHour = new Date().getUTCHours(); // Edge functions run in UTC — adjust if needed
@@ -164,7 +167,7 @@ Deno.serve(async (request) => {
     // If restaurant has no coordinates, return flat fee (still apply surge)
     if (!restaurant.latitude || !restaurant.longitude) {
       const rawFee = (restaurant.delivery_fee ?? defaultFee) * surgeMultiplier;
-      const flatFee = round2(Math.max(rawFee, minFee));
+      const flatFee = round2(capFee(Math.max(rawFee, minFee)));
       const driverPay = round2(flatFee * driverPayPercent);
       const platformFee = round2(flatFee - driverPay);
 
@@ -209,8 +212,8 @@ Deno.serve(async (request) => {
     const rawCalculated = (baseFee + extraMiles * activePerMileFee) * surgeMultiplier;
     // Use higher of restaurant override or distance-based fee
     const restaurantOverride = restaurant.delivery_fee ?? 0;
-    // Enforce minimum fee
-    const finalFee = round2(Math.max(rawCalculated, restaurantOverride, minFee));
+    // Enforce minimum fee, then clamp to the hard maximum.
+    const finalFee = round2(capFee(Math.max(rawCalculated, restaurantOverride, minFee)));
     const driverPay = round2(finalFee * driverPayPercent);
     const platformFee = round2(finalFee - driverPay);
     const distanceRounded = Math.round(distanceKm * 10) / 10;

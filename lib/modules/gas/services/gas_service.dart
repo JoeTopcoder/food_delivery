@@ -4,9 +4,54 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/gas_models.dart';
 
+/// A payment error carrying only a clean, user-facing message. Its `toString()`
+/// returns the message itself, so UI code that does `'$e'` shows nothing extra.
+class _GasPayError implements Exception {
+  final String message;
+  _GasPayError(this.message);
+  @override
+  String toString() => message;
+}
+
 class GasService {
   final SupabaseClient _db;
   GasService(this._db);
+
+  // ── Branding (admin-editable, DB-driven) ──────────────────────────────────
+
+  /// The current gas-section branding (singleton row). Returns a sensible
+  /// fallback if the row is missing so the UI never breaks.
+  Future<GasBranding> getBranding() async {
+    try {
+      final row = await _db.from('gas_branding').select().eq('id', 1).maybeSingle();
+      return row == null ? GasBranding.fallback : GasBranding.fromMap(row);
+    } catch (_) {
+      return GasBranding.fallback;
+    }
+  }
+
+  /// Admin: update the branding singleton (upserts id = 1).
+  Future<void> updateBranding({
+    String? brandName,
+    String? logoUrl,
+    String? primaryColorHex,
+    String? accentColorHex,
+    String? heroTitle,
+    String? heroSubtitle,
+    List<String>? banners,
+    bool? showBanners,
+  }) async {
+    final patch = <String, dynamic>{'id': 1};
+    if (brandName != null) patch['brand_name'] = brandName;
+    if (logoUrl != null) patch['logo_url'] = logoUrl.isEmpty ? null : logoUrl;
+    if (primaryColorHex != null) patch['primary_color'] = primaryColorHex;
+    if (accentColorHex != null) patch['accent_color'] = accentColorHex;
+    if (heroTitle != null) patch['hero_title'] = heroTitle;
+    if (heroSubtitle != null) patch['hero_subtitle'] = heroSubtitle;
+    if (banners != null) patch['banners'] = banners;
+    if (showBanners != null) patch['show_banners'] = showBanners;
+    await _db.from('gas_branding').upsert(patch, onConflict: 'id');
+  }
 
   // ── Customer reads ────────────────────────────────────────────────────────
 
@@ -21,6 +66,37 @@ class GasService {
         .eq('delivery_operational', true)
         .order('business_name');
     return (rows as List).map((r) => GasSupplier.fromMap(r as Map<String, dynamic>)).toList();
+  }
+
+  /// The single consumer-facing gas supplier. The whole customer gas section is
+  /// white-labelled to one brand: we serve the supplier named in app_config
+  /// (`gas_primary_supplier_id`); if that isn't set or isn't live, we fall back
+  /// to the first live supplier. Returns null only if no supplier is live.
+  Future<GasSupplier?> getPrimarySupplier() async {
+    String? id;
+    try {
+      final cfg = await _db
+          .from('app_config')
+          .select('value')
+          .eq('key', 'gas_primary_supplier_id')
+          .maybeSingle();
+      final v = cfg?['value']?.toString();
+      if (v != null && v.isNotEmpty) id = v;
+    } catch (_) {/* fall through to first-live */}
+
+    if (id != null) {
+      final row = await _db
+          .from('gas_suppliers')
+          .select()
+          .eq('id', id)
+          .eq('verification_status', 'approved')
+          .eq('is_active', true)
+          .maybeSingle();
+      if (row != null) return GasSupplier.fromMap(row);
+    }
+    // Fallback: first live supplier.
+    final live = await getLiveSuppliers();
+    return live.isEmpty ? null : live.first;
   }
 
   Future<List<GasProduct>> getProducts(String supplierId) async {
@@ -84,15 +160,32 @@ class GasService {
   }
 
   /// Pay by saved card via the gas-pay-order edge function (Stripe).
+  ///
+  /// A declined/failed charge comes back as a non-2xx response, which
+  /// `functions.invoke` throws as a [FunctionException] whose `details` holds
+  /// the `{ "error": "<message>" }` body. We surface just that clean message
+  /// (e.g. "Your card has insufficient funds") so the UI never shows a raw
+  /// FunctionsHttpException dump.
   Future<void> payByCard(String orderId, String paymentMethodId) async {
-    final res = await _db.functions.invoke('gas-pay-order', body: {
-      'orderId': orderId,
-      'method': 'stripe',
-      'paymentMethodId': paymentMethodId,
-    });
-    final data = res.data;
-    if (data is Map && data['error'] != null) {
-      throw Exception(data['error'].toString());
+    try {
+      final res = await _db.functions.invoke('gas-pay-order', body: {
+        'orderId': orderId,
+        'method': 'stripe',
+        'paymentMethodId': paymentMethodId,
+      });
+      final data = res.data;
+      if (data is Map && data['error'] != null) {
+        throw _GasPayError(data['error'].toString());
+      }
+    } on FunctionException catch (e) {
+      final d = e.details;
+      String? msg;
+      if (d is Map && d['error'] != null) {
+        msg = d['error'].toString();
+      } else if (d != null) {
+        msg = d.toString();
+      }
+      throw _GasPayError(msg ?? 'Card payment could not be completed.');
     }
   }
 
@@ -187,5 +280,104 @@ class GasService {
   Future<Map<String, dynamic>> getFinancials() async {
     final res = await _db.rpc('get_gas_financials_admin');
     return (res as Map).cast<String, dynamic>();
+  }
+
+  // ── Admin / supplier product management ────────────────────────────────────
+
+  /// Every product for a supplier INCLUDING inactive ones (admin/owner view).
+  /// Unlike [getProducts] this does not filter on `is_active` so the manager
+  /// can re-enable a hidden product.
+  Future<List<GasProduct>> getAllProducts(String supplierId) async {
+    final rows = await _db
+        .from('gas_products')
+        .select()
+        .eq('supplier_id', supplierId)
+        .order('size_lb', ascending: true, nullsFirst: true)
+        .order('size_label');
+    return (rows as List).map((r) => GasProduct.fromMap(r as Map<String, dynamic>)).toList();
+  }
+
+  /// Update editable fields on a product. Pass only what changed; omit the rest.
+  Future<void> updateProduct(
+    String productId, {
+    String? brand,
+    String? sizeLabel,
+    num? sizeLb,
+    String? description,
+    String? imageUrl,
+    int? exchangePriceCents,
+    int? newPriceCents,
+    int? depositCents,
+    int? stockQty,
+    bool? exchangeAvailable,
+    bool? newAvailable,
+    bool? isActive,
+  }) async {
+    final patch = <String, dynamic>{};
+    if (brand != null) patch['brand'] = brand;
+    if (sizeLabel != null) patch['size_label'] = sizeLabel;
+    if (sizeLb != null) patch['size_lb'] = sizeLb;
+    if (description != null) patch['description'] = description;
+    if (imageUrl != null) patch['image_url'] = imageUrl;
+    if (exchangePriceCents != null) patch['exchange_price_cents'] = exchangePriceCents;
+    if (newPriceCents != null) patch['new_price_cents'] = newPriceCents;
+    if (depositCents != null) patch['deposit_cents'] = depositCents;
+    if (stockQty != null) patch['stock_qty'] = stockQty;
+    if (exchangeAvailable != null) patch['exchange_available'] = exchangeAvailable;
+    if (newAvailable != null) patch['new_available'] = newAvailable;
+    if (isActive != null) patch['is_active'] = isActive;
+    if (patch.isEmpty) return;
+    patch['updated_at'] = DateTime.now().toUtc().toIso8601String();
+    await _db.from('gas_products').update(patch).eq('id', productId);
+  }
+
+  /// Add (or remove, with a negative delta) units to a product's stock.
+  /// Clamps at zero so stock never goes negative.
+  Future<void> addStock(String productId, int delta) async {
+    final row = await _db
+        .from('gas_products')
+        .select('stock_qty')
+        .eq('id', productId)
+        .single();
+    final current = (row['stock_qty'] as num?)?.toInt() ?? 0;
+    final next = (current + delta) < 0 ? 0 : (current + delta);
+    await _db.from('gas_products').update({
+      'stock_qty': next,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', productId);
+  }
+
+  /// Create a new product for a supplier. Returns the new product id.
+  Future<String> createProduct({
+    required String supplierId,
+    required String brand,
+    required String sizeLabel,
+    num? sizeLb,
+    String? description,
+    String? imageUrl,
+    int? exchangePriceCents,
+    int? newPriceCents,
+    int depositCents = 0,
+    int stockQty = 0,
+    bool exchangeAvailable = true,
+    bool newAvailable = false,
+    bool isActive = true,
+  }) async {
+    final row = await _db.from('gas_products').insert({
+      'supplier_id': supplierId,
+      'brand': brand,
+      'size_label': sizeLabel,
+      if (sizeLb != null) 'size_lb': sizeLb,
+      if (description != null) 'description': description,
+      if (imageUrl != null) 'image_url': imageUrl,
+      if (exchangePriceCents != null) 'exchange_price_cents': exchangePriceCents,
+      if (newPriceCents != null) 'new_price_cents': newPriceCents,
+      'deposit_cents': depositCents,
+      'stock_qty': stockQty,
+      'exchange_available': exchangeAvailable,
+      'new_available': newAvailable,
+      'is_active': isActive,
+    }).select('id').single();
+    return row['id'].toString();
   }
 }

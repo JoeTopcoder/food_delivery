@@ -413,8 +413,11 @@ Deno.serve(async (request) => {
       : 0;
     // Tax (GCT) is charged ONLY on the delivery fee, not the product subtotal.
     const tax = Math.round(deliveryFee * effectiveTaxRate * 100) / 100;
-    // Service fee from app_config (platform_service_fee_rate).
-    const platformServiceFee = Math.round(subtotal * serviceFeeRate * 100) / 100;
+    // Service fee from app_config (platform_service_fee_rate), hard-capped at
+    // service_fee_cap (default J$650) so a large basket isn't punished.
+    const serviceFeeCap = await getConfig("service_fee_cap", 650);
+    const platformServiceFee =
+      Math.round(Math.min(subtotal * serviceFeeRate, serviceFeeCap) * 100) / 100;
     const orderTotal = Math.round((subtotal - promoDiscount + deliveryFee + platformServiceFee + tax) * 100) / 100;
     const grandTotal = Math.round((orderTotal + driverTip) * 100) / 100;
     // Commission: per-store rate overrides global default_commission_rate.

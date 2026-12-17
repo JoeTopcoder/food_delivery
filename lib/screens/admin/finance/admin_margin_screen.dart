@@ -122,7 +122,7 @@ class AdminMarginScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  'Per order',
+                  'By restaurant',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
@@ -130,7 +130,8 @@ class AdminMarginScreen extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                for (final o in orders) _OrderRow(order: o),
+                for (final g in _groupByRestaurant(orders))
+                  _RestaurantGroup(name: g.name, orders: g.orders),
               ],
             ),
           );
@@ -259,6 +260,118 @@ class _Summary extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Orders for one restaurant, with the restaurant's per-delivery averages.
+class _RestaurantGroupData {
+  _RestaurantGroupData(this.name, this.orders);
+  final String name;
+  final List<OrderMargin> orders;
+}
+
+/// Group the flat order list by restaurant, most orders first.
+List<_RestaurantGroupData> _groupByRestaurant(List<OrderMargin> orders) {
+  final map = <String, List<OrderMargin>>{};
+  for (final o in orders) {
+    map.putIfAbsent(o.restaurantName, () => <OrderMargin>[]).add(o);
+  }
+  final groups = map.entries
+      .map((e) => _RestaurantGroupData(e.key, e.value))
+      .toList();
+  groups.sort((a, b) {
+    final byCount = b.orders.length.compareTo(a.orders.length);
+    return byCount != 0 ? byCount : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  });
+  return groups;
+}
+
+/// A restaurant shown once, with its average margin and net per delivery, and
+/// all of its orders tucked behind an expandable row.
+class _RestaurantGroup extends StatelessWidget {
+  const _RestaurantGroup({required this.name, required this.orders});
+
+  final String name;
+  final List<OrderMargin> orders;
+
+  String _m(double v) => '${AppConstants.currencySymbol}${v.toStringAsFixed(2)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // Average only orders that recorded their payouts (same discipline as the
+    // headline): an unmeasured order's margin is meaningless.
+    final measurable = orders.where((o) => o.dataComplete).toList();
+    final double? avgPct = measurable.isEmpty
+        ? null
+        : measurable.map((o) => o.marginPct ?? 0).reduce((a, b) => a + b) /
+              measurable.length;
+    final double? avgNet = measurable.isEmpty
+        ? null
+        : measurable.map((o) => o.netProfit).reduce((a, b) => a + b) /
+              measurable.length;
+    final ok = avgPct != null && avgPct >= 10 && avgPct <= 25;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        // Hide the default divider lines inside the ExpansionTile.
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          title: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onSurface),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              avgNet == null
+                  ? '${orders.length} orders · avg not measurable'
+                  : '${orders.length} orders · avg ${_m(avgNet)}/delivery',
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+            ),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: avgPct == null
+                      ? Colors.orange.withValues(alpha: 0.15)
+                      : (ok
+                            ? Colors.green.withValues(alpha: 0.15)
+                            : Colors.red.withValues(alpha: 0.12)),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  avgPct == null ? 'n/a' : '${avgPct.toStringAsFixed(1)}%',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: avgPct == null
+                        ? Colors.orange.shade900
+                        : (ok ? Colors.green.shade700 : Colors.red.shade700),
+                  ),
+                ),
+              ),
+              Icon(Icons.expand_more_rounded, color: scheme.onSurfaceVariant),
+            ],
+          ),
+          children: [for (final o in orders) _OrderRow(order: o)],
+        ),
+      ),
     );
   }
 }

@@ -194,6 +194,9 @@ class DeliveryFeeService {
     final surge = AppConstants.deliverySurgeMultiplier;
     final driverPayPct = AppConstants.driverPayPercent;
     final minFee = AppConstants.minDeliveryFee;
+    final maxFee = AppConstants.maxDeliveryFee;
+    // Clamp a fee to the hard maximum (0/invalid disables the cap).
+    double capFee(double f) => (maxFee > 0 && maxFee.isFinite) ? math.min(f, maxFee) : f;
 
     // If we have both coordinates, compute distance-based fee
     if (restaurantLatitude != null && restaurantLongitude != null) {
@@ -212,7 +215,7 @@ class DeliveryFeeService {
       final distanceMiles = distanceKm * 0.621371;
       final extraMiles = math.max(0.0, distanceMiles - baseMiles);
       final rawFee = (baseFee + extraMiles * perMileFee) * surge;
-      final finalFee = _round2(math.max(rawFee, minFee));
+      final finalFee = _round2(capFee(math.max(rawFee, minFee)));
       final driverPay = _round2(finalFee * driverPayPct);
 
       final calcType = extraMiles > 0 ? 'distance_based' : 'base_fee';
@@ -242,7 +245,7 @@ class DeliveryFeeService {
 
     // No restaurant coordinates — use admin default delivery fee
     final flatFee = _round2(
-      math.max(AppConstants.defaultDeliveryFee * surge, minFee),
+      capFee(math.max(AppConstants.defaultDeliveryFee * surge, minFee)),
     );
     final driverPay = _round2(flatFee * driverPayPct);
 

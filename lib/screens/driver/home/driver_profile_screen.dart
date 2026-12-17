@@ -559,6 +559,96 @@ class _DriverProfileScreenState extends ConsumerState<DriverProfileScreen> {
                         ],
                       ),
 
+                      // ── My Reviews ───────────────────────────────────
+                      if (driver != null) ...[
+                        const SizedBox(height: 16),
+                        GestureDetector(
+                          onTap: () => Navigator.of(context).pushNamed(
+                            '/driver-reviews',
+                            arguments: {'driverId': driver.id},
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1E2030),
+                              borderRadius: BorderRadius.circular(12),
+                              border:
+                                  Border.all(color: const Color(0xFF2A2D3E)),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFBBF24)
+                                        .withValues(alpha: 0.15),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(Icons.star_rounded,
+                                      color: Color(0xFFFBBF24), size: 20),
+                                ),
+                                const SizedBox(width: 12),
+                                const Expanded(
+                                  child: Text('My Reviews & Ratings',
+                                      style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 14)),
+                                ),
+                                const Icon(Icons.chevron_right_rounded,
+                                    color: Color(0xFF64748B)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+
+                      // ── My Contract ──────────────────────────────────
+                      if (driver != null) ...[
+                        const SizedBox(height: 12),
+                        GestureDetector(
+                          onTap: () => Navigator.of(context).pushNamed(
+                            '/driver-contract',
+                            arguments: {'driver': driver, 'readOnly': false},
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1E2030),
+                              borderRadius: BorderRadius.circular(12),
+                              border:
+                                  Border.all(color: const Color(0xFF2A2D3E)),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 38,
+                                  height: 38,
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.primaryColor
+                                        .withValues(alpha: 0.15),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(Icons.description_rounded,
+                                      color: AppTheme.primaryColor, size: 20),
+                                ),
+                                const SizedBox(width: 12),
+                                const Expanded(
+                                  child: Text('My Contract',
+                                      style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 14)),
+                                ),
+                                const Icon(Icons.chevron_right_rounded,
+                                    color: Color(0xFF64748B)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+
                       // ── Verification Status Banner ───────────────────
                       if (driver != null) ...[
                         const SizedBox(height: 20),

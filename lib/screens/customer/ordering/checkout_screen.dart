@@ -2086,6 +2086,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                       ? false
                                       : (_priorityDelivery && priorityAvailable),
                                   priorityFee: effPriority,
+                                  serviceFee: effService,
                                   tax: tax,
                                   total: total,
                                   deliveryAddress: sponsored
@@ -2261,6 +2262,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
     double peakFee = 0,
     bool isPriority = false,
     double priorityFee = 0,
+    double serviceFee = 0,
     required double tax,
     required double total,
     required String deliveryAddress,
@@ -2587,6 +2589,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
         peakFee: peakFee,
         isPriority: isPriority,
         priorityFee: priorityFee,
+        serviceFee: serviceFee,
         fromAd: isFromAd,
         adId: isFromAd ? activeAd.id : null,
         promoCode: appliedPromo?.code,

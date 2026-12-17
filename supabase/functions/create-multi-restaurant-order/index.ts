@@ -79,12 +79,15 @@ async function calcRestaurantDeliveryFee(
   deliveryLat: number,
   deliveryLng: number,
 ): Promise<{ fee: number; distanceKm: number | null }> {
+  // Hard cap each leg's delivery fee (app_config `delivery_max_fee`, default 1250).
+  const maxFee = await getConfig("delivery_max_fee", 1250);
+  const cap = (f: number) => (maxFee > 0 && Number.isFinite(maxFee)) ? Math.min(f, maxFee) : f;
   if (restaurant.delivery_fee && restaurant.delivery_fee > 0) {
     let distKm: number | null = null;
     if (restaurant.latitude && restaurant.longitude) {
       distKm = round2(haversineKm(restaurant.latitude, restaurant.longitude, deliveryLat, deliveryLng));
     }
-    return { fee: round2(restaurant.delivery_fee), distanceKm: distKm };
+    return { fee: round2(cap(restaurant.delivery_fee)), distanceKm: distKm };
   }
   if (restaurant.latitude && restaurant.longitude) {
     const km      = haversineKm(restaurant.latitude, restaurant.longitude, deliveryLat, deliveryLng);
@@ -96,11 +99,11 @@ async function calcRestaurantDeliveryFee(
     const minFee  = await getConfig("min_delivery_fee", 2.0);
     const extraMi = Math.max(0, miles - baseMi);
     const raw     = (baseFee + extraMi * perMile) * surge;
-    return { fee: round2(Math.max(raw, minFee)), distanceKm: round2(km) };
+    return { fee: round2(cap(Math.max(raw, minFee))), distanceKm: round2(km) };
   }
   const flat = await getConfig("delivery_base_fee", 2.0);
   const min  = await getConfig("min_delivery_fee", 2.0);
-  return { fee: round2(Math.max(flat, min)), distanceKm: null };
+  return { fee: round2(cap(Math.max(flat, min))), distanceKm: null };
 }
 
 interface IncomingItem {
@@ -216,6 +219,7 @@ Deno.serve(async (req: Request) => {
   const extraStopFeeConfig    = await getConfig("extra_stop_fee", 2.0);
   const defaultCommissionRate = await getConfig("default_commission_rate", 0.15);
   const platformFeeRate       = await getConfig("platform_service_fee_rate", 0.05);
+  const serviceFeeCap         = await getConfig("service_fee_cap", 650);
 
   // ── Load restaurants ──────────────────────────────────────────────────────
   const restaurantIds = restaurant_orders.map((o) => o.restaurant_id);
@@ -340,7 +344,9 @@ Deno.serve(async (req: Request) => {
   }
 
   const extraStopFee = round2(extraStopFeeConfig * (restaurant_orders.length - 1));
-  const platformFee  = round2(totalSubtotal * platformFeeRate);
+  // Service fee is hard-capped (service_fee_cap, default J$650) — a large
+  // multi-restaurant basket must not be punished with a runaway fee.
+  const platformFee  = round2(Math.min(totalSubtotal * platformFeeRate, serviceFeeCap));
   const grandTotal   = round2(totalSubtotal + totalDeliveryFee + extraStopFee + platformFee);
 
   // ── PAYMENT FIRST — no records are created until payment is confirmed ────────

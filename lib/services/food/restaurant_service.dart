@@ -556,12 +556,27 @@ class RestaurantService {
     try {
       final res = await _supabaseClient
           .from('reviews')
-          .select()
+          .select('*, users!reviews_user_id_fkey(name)')
           .eq('restaurant_id', restaurantId)
           .order('created_at', ascending: false);
       return List<Map<String, dynamic>>.from(res as List);
     } catch (e) {
       AppLogger.error('Error fetching reviews: $e');
+      return [];
+    }
+  }
+
+  /// Reviews left for a specific driver (newest first), with the reviewer name.
+  Future<List<Map<String, dynamic>>> getDriverReviews(String driverId) async {
+    try {
+      final res = await _supabaseClient
+          .from('reviews')
+          .select('*, users!reviews_user_id_fkey(name)')
+          .eq('driver_id', driverId)
+          .order('created_at', ascending: false);
+      return List<Map<String, dynamic>>.from(res as List);
+    } catch (e) {
+      AppLogger.error('Error fetching driver reviews: $e');
       return [];
     }
   }

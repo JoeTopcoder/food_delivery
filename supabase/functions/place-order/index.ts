@@ -594,6 +594,58 @@ Deno.serve(async (request) => {
       );
     }
 
+    // ── Delivery fee hard cap (server-authoritative) ────────────────────────
+    // The client computes the distance-based delivery fee and sends it; this
+    // guards against an inflated value (stale app config or a bad/road distance)
+    // ever being charged. Never raise the fee — only trim it down to the cap
+    // (app_config `delivery_max_fee`, default J$1250) and lower the total by the
+    // same amount. Does not apply to pickup (fee 0) or sponsored (handled later).
+    {
+      const maxDeliveryFee = await getConfig("delivery_max_fee", 1250);
+      if (
+        Number.isFinite(maxDeliveryFee) && maxDeliveryFee > 0 &&
+        Number.isFinite(deliveryFee) && deliveryFee > maxDeliveryFee
+      ) {
+        const over = round2(deliveryFee - maxDeliveryFee);
+        deliveryFee = round2(maxDeliveryFee);
+        if (Number.isFinite(totalAmount)) totalAmount = round2(totalAmount - over);
+        console.log(
+          `[place-order] delivery fee capped -> ${deliveryFee} (max ${maxDeliveryFee}), ` +
+            `trimmed ${over}, total now ${totalAmount}, requestId=${requestId}`,
+        );
+      }
+    }
+
+    // ── Platform service fee cap (server-authoritative) ─────────────────────
+    // The customer-facing service fee grows with basket size but must never
+    // exceed the cap (app_config `service_fee_cap`, default J$650). The client
+    // sends the fee it displayed; we re-derive the capped amount from the same
+    // formula and reconcile the total so a stale, tampered, or UNCAPPED fee
+    // (e.g. from an older app build that predates the cap) is corrected down
+    // before charging. Only acts when the client reports a service fee, so
+    // older builds that don't send one are left exactly as today.
+    if (body.service_fee !== undefined && body.service_fee !== null) {
+      const clientServiceFee = Math.max(0, Number(body.service_fee) || 0);
+      const sfRate = await getConfig("stripe_fee_rate", 0.029);
+      const sfFixed = await getConfig("stripe_fixed_fee", 46.50);
+      const sfFlat = await getConfig("platform_flat_fee", 155.00);
+      const sfCap = await getConfig("service_fee_cap", 650);
+      // Base matches the client: subtotal + the delivery/pickup fee it charged.
+      const sfBase = subtotal + deliveryFee;
+      const sfUncapped = (sfBase * sfRate + sfFixed + sfFlat) / (1 - sfRate);
+      const serviceFee = round2(Math.min(sfUncapped, sfCap));
+      // Downward-only: only TRIM a fee the client over-reported above the
+      // capped amount. Never raise the total (so a slightly lower client fee,
+      // a pickup-base difference, or a sponsored 0 can't inflate the charge).
+      if (round2(clientServiceFee) > serviceFee) {
+        totalAmount = round2(totalAmount - (round2(clientServiceFee) - serviceFee));
+        console.log(
+          `[place-order] service fee capped ${clientServiceFee} -> ${serviceFee} ` +
+            `(cap ${sfCap}), total now ${totalAmount}, requestId=${requestId}`,
+        );
+      }
+    }
+
     // ── HotBite+ member deal discount (server-authoritative) ────────────────
     // Compute the member discount for this business from approved deals, honour
     // usage limits, and subtract it from the total. Recorded after insert.

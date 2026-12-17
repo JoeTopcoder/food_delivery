@@ -265,7 +265,7 @@ class _AdminReferralScreenState extends ConsumerState<AdminReferralScreen> {
     ];
     return GridView.count(
       crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-      childAspectRatio: 2.5, mainAxisSpacing: 12, crossAxisSpacing: 12, children: cards);
+      childAspectRatio: 2.0, mainAxisSpacing: 12, crossAxisSpacing: 12, children: cards);
   }
 
   Widget _statCard(String label, String value, IconData icon, Color color) => Container(

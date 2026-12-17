@@ -16,6 +16,8 @@ import '../../../widgets/common/app_cached_image.dart';
 import '../../restaurant/orders/order_picking_screen.dart';
 import 'package:food_driver/config/app_constants.dart';
 import '../finance/admin_wallet_adjust_sheet.dart';
+import '../../../modules/gas/providers/gas_providers.dart';
+import '../../../modules/gas/models/gas_models.dart';
 
 /// Opens the device dialer to call a number locally (e.g. the order's
 /// restaurant). Strips formatting to digits/+ so the tel: URI is valid.
@@ -276,6 +278,8 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
   Widget build(BuildContext context) {
     ref.watch(_adminOrderRealtimeProvider);
     final ordersAsync = ref.watch(_adminAllOrdersProvider);
+    // Gas orders (separate table) — merged into the "All" category below.
+    final gasAll = ref.watch(allGasOrdersProvider).valueOrNull ?? const <GasOrder>[];
 
     return Scaffold(
       appBar: AppBar(
@@ -288,10 +292,19 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
         elevation: 0,
         bottom: ordersAsync.when(
           data: (allOrders) {
-            final counts = List.generate(
-              _tabs.length,
-              (i) => _filter(allOrders, i).length,
-            );
+            final counts = List.generate(_tabs.length, (i) {
+              // Gas category: gas orders only.
+              if (_typeFilter == 'gas') {
+                return gasAll.where((g) => _gasMatchesTab(g, i)).length;
+              }
+              final foodCount = _filter(allOrders, i).length;
+              // "All" category includes gas orders too, matching the list.
+              if (_typeFilter == 'all') {
+                return foodCount +
+                    gasAll.where((g) => _gasMatchesTab(g, i)).length;
+              }
+              return foodCount;
+            });
             return TabBar(
               controller: _tabController,
               indicatorColor: Colors.white,
@@ -441,6 +454,7 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
                   ('regular', 'Regular'),
                   ('ready', 'Ready'),
                   ('no_driver', 'No Driver'),
+                  ('gas', 'Gas'),
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -465,9 +479,16 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
             ),
           ),
 
-          // Orders list
+          // Orders list. Gas orders live in a separate table/model, so the
+          // 'gas' category swaps in a dedicated gas tab view.
           Expanded(
-            child: ordersAsync.when(
+            child: _typeFilter == 'gas'
+                ? _GasOrdersTabView(
+                    tabController: _tabController,
+                    tabs: _tabs,
+                    searchQuery: _searchQuery,
+                  )
+                : ordersAsync.when(
               data: (allOrders) {
                 return TabBarView(
                   controller: _tabController,
@@ -484,6 +505,44 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
                       );
                     }
                     final orders = _filter(allOrders, tabIdx);
+
+                    // In the "All" category, interleave gas orders (they live in
+                    // a separate table) with food/grocery, newest first.
+                    if (_typeFilter == 'all') {
+                      final gasForTab =
+                          gasAll.where((g) => _gasMatchesTab(g, tabIdx)).toList();
+                      if (orders.isEmpty && gasForTab.isEmpty) {
+                        return _emptyState(tabIdx);
+                      }
+                      final rows = <({DateTime date, Map<String, dynamic>? food, GasOrder? gas})>[
+                        ...orders.map((o) => (
+                              date: DateTime.tryParse(o['ordered_at']?.toString() ?? '') ??
+                                  DateTime.fromMillisecondsSinceEpoch(0),
+                              food: o,
+                              gas: null,
+                            )),
+                        ...gasForTab.map((g) => (
+                              date: g.placedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+                              food: null,
+                              gas: g,
+                            )),
+                      ]..sort((a, b) => b.date.compareTo(a.date));
+                      return RefreshIndicator(
+                        onRefresh: _refresh,
+                        color: AppTheme.primaryColor,
+                        child: ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                          itemCount: rows.length,
+                          itemBuilder: (_, i) {
+                            final r = rows[i];
+                            return r.gas != null
+                                ? _GasAdminOrderCard(order: r.gas!)
+                                : _OrderCard(order: r.food!, onRefresh: _refresh);
+                          },
+                        ),
+                      );
+                    }
+
                     if (orders.isEmpty) {
                       return _emptyState(tabIdx);
                     }
@@ -517,6 +576,279 @@ class _AdminOrdersScreenState extends ConsumerState<AdminOrdersScreen>
       title: tabIdx == 0
           ? 'No orders found'
           : 'No ${_tabs[tabIdx].toLowerCase()} orders',
+    );
+  }
+}
+
+// ─── Gas orders (admin) ─────────────────────────────────────────────────────
+
+const _gasTerminalStatuses = {
+  'cancelled', 'rejected', 'refunded', 'refund_pending',
+  'delivered', 'exchange_completed', 'completed', 'failed_delivery',
+};
+
+/// Maps a gas order's status onto the admin status tabs
+/// (0 All · 1 Pending · 2 Active · 3 Delivered · 4 Cancelled).
+bool _gasMatchesTab(GasOrder o, int tabIdx) {
+  final s = o.status;
+  switch (tabIdx) {
+    case 1:
+      return s == 'pending_supplier';
+    case 2:
+      return const {
+        'supplier_accepted', 'payment_confirmed', 'awaiting_payment',
+        'preparing', 'assigned', 'out_for_delivery',
+      }.contains(s);
+    case 3:
+      return const {'delivered', 'completed', 'exchange_completed'}.contains(s);
+    case 4:
+      return const {
+        'cancelled', 'rejected', 'refunded', 'refund_pending', 'failed_delivery',
+      }.contains(s);
+    default:
+      return !_gasTerminalStatuses.contains(s);
+  }
+}
+
+/// Gas orders live in their own table (gas_orders) with a different model and
+/// status set, so the admin "Gas" category renders them here instead of the
+/// food TabBarView. Status tabs map onto gas statuses.
+class _GasOrdersTabView extends ConsumerWidget {
+  const _GasOrdersTabView({
+    required this.tabController,
+    required this.tabs,
+    required this.searchQuery,
+  });
+
+  final TabController tabController;
+  final List<String> tabs;
+  final String searchQuery;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(allGasOrdersProvider);
+    return async.when(
+      loading: () => const AppLoadingIndicator(message: 'Loading gas orders…'),
+      error: (e, _) => AppErrorState(
+        message: friendlyError(e),
+        onRetry: () => ref.invalidate(allGasOrdersProvider),
+      ),
+      data: (all) {
+        final q = searchQuery.trim().toLowerCase();
+        return TabBarView(
+          controller: tabController,
+          children: List.generate(tabs.length, (tabIdx) {
+            var list = all.where((o) => _gasMatchesTab(o, tabIdx)).toList();
+            if (q.isNotEmpty) {
+              list = list
+                  .where((o) =>
+                      o.id.toLowerCase().contains(q) ||
+                      (o.deliveryAddress ?? '').toLowerCase().contains(q))
+                  .toList();
+            }
+            if (list.isEmpty) {
+              return const AppEmptyState(
+                icon: Icons.propane_tank_outlined,
+                title: 'No gas orders',
+              );
+            }
+            return RefreshIndicator(
+              onRefresh: () async => ref.invalidate(allGasOrdersProvider),
+              color: AppTheme.primaryColor,
+              child: ListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                itemCount: list.length,
+                itemBuilder: (_, i) => _GasAdminOrderCard(order: list[i]),
+              ),
+            );
+          }),
+        );
+      },
+    );
+  }
+}
+
+class _GasAdminOrderCard extends ConsumerStatefulWidget {
+  const _GasAdminOrderCard({required this.order});
+  final GasOrder order;
+
+  @override
+  ConsumerState<_GasAdminOrderCard> createState() => _GasAdminOrderCardState();
+}
+
+class _GasAdminOrderCardState extends ConsumerState<_GasAdminOrderCard> {
+  bool _busy = false;
+
+  // Valid forward transitions, mirroring gas_order_transition() in the DB.
+  static const Map<String, List<String>> _next = {
+    'pending_supplier': ['supplier_accepted', 'rejected', 'cancelled'],
+    'supplier_accepted': ['preparing', 'awaiting_payment', 'cancelled'],
+    'awaiting_payment': ['payment_confirmed', 'preparing', 'cancelled'],
+    'payment_confirmed': ['preparing', 'refund_pending'],
+    'preparing': ['assigned', 'refund_pending'],
+    'assigned': ['out_for_delivery', 'refund_pending'],
+    'out_for_delivery': ['delivered', 'failed_delivery'],
+    'delivered': ['exchange_completed', 'completed'],
+    'exchange_completed': ['completed'],
+    'failed_delivery': ['assigned', 'refund_pending'],
+    'refund_pending': ['refunded'],
+  };
+
+  static const Map<String, String> _actionLabel = {
+    'supplier_accepted': 'Accept order',
+    'rejected': 'Reject order',
+    'cancelled': 'Cancel order',
+    'preparing': 'Mark preparing',
+    'awaiting_payment': 'Request payment',
+    'payment_confirmed': 'Confirm payment',
+    'assigned': 'Mark assigned to driver',
+    'out_for_delivery': 'Mark out for delivery',
+    'delivered': 'Mark delivered',
+    'failed_delivery': 'Mark delivery failed',
+    'exchange_completed': 'Mark exchange complete',
+    'completed': 'Mark completed',
+    'refund_pending': 'Start refund',
+    'refunded': 'Mark refunded',
+  };
+
+  Future<void> _update(String newStatus) async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(gasServiceProvider).transition(widget.order.id, newStatus);
+      ref.invalidate(allGasOrdersProvider);
+      if (mounted) {
+        AppSnackbar.success(context, 'Order updated to ${_statusText(newStatus)}');
+      }
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static String _statusText(String s) => s.replaceAll('_', ' ');
+
+  @override
+  Widget build(BuildContext context) {
+    final order = widget.order;
+    final paid = order.paymentStatus == 'paid';
+    final nextOptions = _next[order.status] ?? const [];
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.propane_tank_rounded, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Gas order #${order.id.length >= 8 ? order.id.substring(0, 8) : order.id}',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+                ),
+                Text(gasMoney(order.totalCents),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(order.statusLabel,
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600)),
+            if ((order.deliveryAddress ?? '').isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(order.deliveryAddress!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ],
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: (paid ? Colors.green : Colors.orange).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    paid ? 'PAID' : order.paymentStatus.toUpperCase(),
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: paid ? Colors.green.shade700 : Colors.orange.shade800),
+                  ),
+                ),
+                if (order.paymentMethod != null) ...[
+                  const SizedBox(width: 8),
+                  Text(order.paymentMethod!.toUpperCase(),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                ],
+                const Spacer(),
+                if (order.placedAt != null)
+                  Text(
+                    EstDateTime.format(toJamaicaOf(order.placedAt), 'MMM d, h:mm a'),
+                    style: TextStyle(
+                        fontSize: 11.5,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
+              ],
+            ),
+            if (nextOptions.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              const Divider(height: 1),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: _busy
+                    ? const Padding(
+                        padding: EdgeInsets.all(6),
+                        child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    : PopupMenuButton<String>(
+                        onSelected: _update,
+                        itemBuilder: (_) => [
+                          for (final s in nextOptions)
+                            PopupMenuItem(
+                                value: s,
+                                child: Text(_actionLabel[s] ?? _statusText(s))),
+                        ],
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryColor,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('Update Status',
+                                  style: TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13)),
+                              SizedBox(width: 2),
+                              Icon(Icons.arrow_drop_down,
+                                  color: Colors.white, size: 20),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1807,6 +2139,23 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
     }
   }
 
+  // Admin opens the order's chat thread with the customer. send_message_secure
+  // authorizes admins and auto-creates the conversation, so a brand-new thread
+  // works too. chat_messages RLS (is_admin()) lets the admin read the history.
+  void _openChat(BuildContext context, String name) {
+    final customerId = (order['user_id'] ?? '').toString();
+    final orderId = (order['id'] ?? '').toString();
+    if (orderId.isEmpty) {
+      AppSnackbar.warning(context, 'Cannot open chat — order id missing');
+      return;
+    }
+    Navigator.pushNamed(context, '/chat', arguments: {
+      'orderId': orderId,
+      'receiverId': customerId.isEmpty ? null : customerId,
+      'otherPartyName': name,
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -1932,33 +2281,63 @@ class _OrderDetailSheetState extends ConsumerState<_OrderDetailSheet> {
           if ((order['user_id'] ?? '').toString().isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 10, bottom: 4),
-              child: Row(children: [
+              child: Column(children: [
+                // Call + Chat (live orders only) sit together on their own row.
                 if (_orderIsLive)
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: () => _callCustomer(context, ref,
-                          (user?['name'] ?? 'Customer').toString()),
-                      icon: const Icon(Icons.phone_in_talk_rounded),
-                      label: const Text('Call customer'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF22C55E),
-                        foregroundColor: Colors.white,
+                  Row(children: [
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () => _callCustomer(context, ref,
+                            (user?['name'] ?? 'Customer').toString()),
+                        icon: const Icon(Icons.phone_in_talk_rounded),
+                        label: const Text('Call'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF22C55E),
+                          foregroundColor: Colors.white,
+                        ),
                       ),
                     ),
-                  ),
-                if (_orderIsLive) const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(
-                      builder: (_) => AdminWalletHistoryScreen(
-                        userId: (order['user_id']).toString(),
-                        userName: (user?['name'] ?? 'Customer').toString(),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: () => _openChat(context,
+                            (user?['name'] ?? 'Customer').toString()),
+                        icon: const Icon(Icons.chat_bubble_rounded),
+                        label: const Text('Chat'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF2563EB),
+                          foregroundColor: Colors.white,
+                        ),
                       ),
-                    )),
-                    icon: const Icon(Icons.account_balance_wallet_rounded),
-                    label: const Text('Wallet history'),
+                    ),
+                  ]),
+                if (_orderIsLive) const SizedBox(height: 10),
+                Row(children: [
+                  // Finished orders can still open the chat to review history.
+                  if (!_orderIsLive) ...[
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _openChat(context,
+                            (user?['name'] ?? 'Customer').toString()),
+                        icon: const Icon(Icons.chat_bubble_outline_rounded),
+                        label: const Text('Chat'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(
+                        builder: (_) => AdminWalletHistoryScreen(
+                          userId: (order['user_id']).toString(),
+                          userName: (user?['name'] ?? 'Customer').toString(),
+                        ),
+                      )),
+                      icon: const Icon(Icons.account_balance_wallet_rounded),
+                      label: const Text('Wallet history'),
+                    ),
                   ),
-                ),
+                ]),
               ]),
             ),
           if (user?['email'] != null)

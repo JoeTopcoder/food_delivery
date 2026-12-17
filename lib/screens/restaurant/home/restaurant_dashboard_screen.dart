@@ -1374,6 +1374,19 @@ class _RestaurantDashboardScreenState
                     'Analytics',
                     () => Navigator.of(context)
                         .pushNamed('/restaurant-analytics')),
+                row(Icons.star_rounded, const Color(0xFFFBBF24),
+                    'Reviews & Ratings', () {
+                  final uid = ref.read(currentUserIdProvider);
+                  final r = uid == null
+                      ? null
+                      : ref.read(restaurantByOwnerProvider(uid)).valueOrNull;
+                  Navigator.of(context).pushNamed('/restaurant-reviews',
+                      arguments: {
+                        'restaurantId': r?.id ?? '',
+                        'restaurantName': r?.name ?? 'Reviews',
+                        'isOwner': true,
+                      });
+                }),
                 row(Icons.local_grocery_store_rounded,
                     const Color(0xFF14B8A6), 'Grocery Management',
                     () => Navigator.of(context)

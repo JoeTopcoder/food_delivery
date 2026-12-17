@@ -29,6 +29,32 @@ class GasBrand {
     );
   }
 
+  /// Single-supplier branded app bar: shows the supplier's logo if available,
+  /// otherwise its name. Used across the white-labelled customer gas section so
+  /// the whole vertical reads as one brand (e.g. Fesco).
+  static PreferredSizeWidget brandAppBar(BuildContext context,
+      {String? name, String? logoUrl, Color? color, List<Widget>? actions, Widget? leading}) {
+    final title = (logoUrl != null && logoUrl.isNotEmpty)
+        ? Image.network(logoUrl, height: 32,
+            errorBuilder: (_, __, ___) => _brandText(name, color))
+        : _brandText(name, color);
+    return AppBar(
+      centerTitle: true,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      elevation: 0,
+      scrolledUnderElevation: 0.5,
+      foregroundColor: Theme.of(context).colorScheme.onSurface,
+      leading: leading,
+      title: title,
+      actions: actions,
+    );
+  }
+
+  static Widget _brandText(String? name, [Color? color]) => Text(
+        (name == null || name.isEmpty) ? 'Cooking Gas' : name,
+        style: TextStyle(fontWeight: FontWeight.w900, color: color ?? red, fontSize: 20),
+      );
+
   /// Brand accent color for a cylinder brand (used for the cylinder thumbnails).
   static Color brandColor(String brand) {
     final b = brand.toUpperCase();

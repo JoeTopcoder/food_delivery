@@ -87,6 +87,7 @@ import 'screens/admin/marketing/admin_email_notifications_screen.dart';
 import 'screens/admin/operations/admin_chats_screen.dart';
 import 'screens/admin/finance/admin_payouts_screen.dart';
 import 'screens/admin/finance/admin_financials_screen.dart';
+import 'screens/admin/finance/admin_cash_flow_screen.dart';
 import 'screens/admin/finance/admin_accounting_export_screen.dart';
 import 'screens/admin/ai/admin_analytics_screen.dart';
 import 'screens/admin/ai/admin_ai_panel_screen.dart';
@@ -114,6 +115,10 @@ import 'screens/admin/people/admin_driver_performance_screen.dart';
 import 'screens/admin/ai/admin_menu_intelligence_screen.dart';
 import 'screens/admin/ai/admin_menu_photos_screen.dart';
 import 'screens/admin/marketing/admin_reputation_management_screen.dart';
+import 'screens/admin/marketing/admin_ratings_reviews_screen.dart';
+import 'screens/driver/home/driver_reviews_screen.dart';
+import 'screens/driver/home/driver_contract_screen.dart';
+import 'models/driver/driver_model.dart';
 import 'screens/admin/ai/admin_ops_report_screen.dart';
 import 'screens/admin/marketing/admin_marketing_content_screen.dart';
 import 'screens/admin/operations/admin_dispatch_optimization_screen.dart';
@@ -293,22 +298,39 @@ void main() {
         DeviceOrientation.portraitUp,
       ]);
 
-      // Keep only the minimum boot dependencies on the critical path.
+      // Keep only the minimum boot dependencies on the critical path, and make
+      // sure NONE of them can hang the launch. A flaky network used to let
+      // Supabase's session-restore/token-refresh stall forever, leaving the app
+      // frozen on the blank native screen *before* the splash ever appeared.
+      // Each essential init now has its own timeout and is non-fatal; the app
+      // always proceeds to runApp and recovers (retries/lazy-loads) afterwards.
+      //
       // On web, pass explicit options so Firebase doesn't depend on a JS
       // script timing race. On Android/iOS, options=null reads from the
       // platform config files (google-services.json / GoogleService-Info.plist).
+      Future<void> boot(String what, Future<void> Function() fn,
+          {int seconds = 12}) async {
+        try {
+          await fn().timeout(Duration(seconds: seconds));
+        } catch (e) {
+          AppLogger.error('[Main] boot "$what" failed/timed out: $e');
+        }
+      }
+
+      // Firebase + Supabase are essential but local-fast; cap them so a bad
+      // network can't freeze the splash. Run in parallel.
       await Future.wait([
-        Firebase.initializeApp(
-          options: kIsWeb ? DefaultFirebaseOptions.web : null,
-        ),
-        SupabaseConfig.initialize(),
-        CacheService.init(),
-        // Remember the customer's last-used delivery address across launches.
-        LastAddressStore.init(),
-        // Load the disk-backed catalogue cache so the home grid and menus can
-        // paint instantly on a cold launch while fresh data loads behind them.
-        CatalogCache.init(),
+        boot('firebase', () => Firebase.initializeApp(
+              options: kIsWeb ? DefaultFirebaseOptions.web : null,
+            )),
+        boot('supabase', () => SupabaseConfig.initialize()),
       ]);
+
+      // Disk-backed caches only speed up first paint — never block launch on
+      // them. Short timeout, and they keep loading in the background.
+      unawaited(boot('cache', () => CacheService.init(), seconds: 6));
+      unawaited(boot('last-address', () => LastAddressStore.init(), seconds: 6));
+      unawaited(boot('catalog-cache', () => CatalogCache.init(), seconds: 6));
 
       // Initialize Stripe with the compiled-in key as a bootstrap value.
       // The real key (live or test) is loaded from app_config in
@@ -1300,6 +1322,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                   child: AdminFinancialsScreen(),
                 ),
               );
+            case '/admin-cash-flow':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminCashFlowScreen(),
+                ),
+              );
             case '/admin-accounting-export':
               return MaterialPageRoute(
                 builder: (context) => const RoleGuard(
@@ -1736,6 +1765,33 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                   restaurantName:
                       args?['restaurantName'] as String? ?? 'Reviews',
                   isOwner: args?['isOwner'] as bool? ?? false,
+                ),
+              );
+            case '/driver-reviews':
+              final args = settings.arguments as Map<String, dynamic>?;
+              return MaterialPageRoute(
+                builder: (context) => DriverReviewsScreen(
+                  driverId: args?['driverId'] as String? ?? '',
+                ),
+              );
+            case '/admin-ratings-reviews':
+              return MaterialPageRoute(
+                builder: (context) => const AdminRatingsReviewsScreen(),
+              );
+            case '/driver-contract':
+              final args = settings.arguments as Map<String, dynamic>?;
+              final driver = args?['driver'] as Driver?;
+              if (driver == null) {
+                return MaterialPageRoute(
+                  builder: (context) => const Scaffold(
+                    body: Center(child: Text('Driver not found')),
+                  ),
+                );
+              }
+              return MaterialPageRoute(
+                builder: (context) => DriverContractScreen(
+                  driver: driver,
+                  readOnly: args?['readOnly'] as bool? ?? false,
                 ),
               );
             // ── New Feature Routes ──

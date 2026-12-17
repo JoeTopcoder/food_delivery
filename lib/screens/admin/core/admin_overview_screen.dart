@@ -5,6 +5,8 @@ import '../../../providers/admin/ai_staff_provider.dart';
 import '../../../providers/admin/admin_provider.dart';
 import 'package:food_driver/config/app_constants.dart';
 import '../../../widgets/admin/order_attention_alarm.dart';
+import '../../../widgets/admin/new_customer_celebration.dart';
+import '../../../widgets/admin/customer_chat_alert.dart';
 
 /// Redesigned admin Overview — matches the HotBite admin mockup: greeting,
 /// 2×2 KPI grid, dark AI Staff hero, "Needs attention", "Manage your business"
@@ -13,7 +15,27 @@ class AdminOverviewScreen extends ConsumerWidget {
   const AdminOverviewScreen({super.key});
 
   static const _orange = Color(0xFFFF6B00);
-  static const _ink = Color(0xFF1A1A1A);
+  static const _orangeDeep = Color(0xFFFF3D00);
+  static const _ink = Color(0xFF14121A);
+
+  // Soft, elevated "glass" card used across the modern overview.
+  static BoxDecoration get _softCard => BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: const Color(0xFFEDEEF2)),
+        boxShadow: const [
+          BoxShadow(color: Color(0x0D101828), blurRadius: 24, offset: Offset(0, 10)),
+          BoxShadow(color: Color(0x05101828), blurRadius: 2, offset: Offset(0, 1)),
+        ],
+      );
+
+  // Page backdrop: a faint warm wash at the top fading into cool off-white.
+  static const _bgGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFFFFF4EC), Color(0xFFF4F5F7), Color(0xFFF4F5F7)],
+    stops: [0.0, 0.32, 1.0],
+  );
 
   String _greeting() {
     final h = DateTime.now().hour;
@@ -58,60 +80,97 @@ class AdminOverviewScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: const Color(0xFFF4F5F7),
-      body: SafeArea(
+      body: DecoratedBox(
+        decoration: const BoxDecoration(gradient: _bgGradient),
+        child: SafeArea(
         child: RefreshIndicator(
           onRefresh: () async {
             ref.invalidate(adminOverviewStatsProvider);
             ref.invalidate(aiStaffOverviewProvider);
           },
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
             children: [
+              // Celebratory alert when new customers have signed up.
+              const NewCustomerCelebration(),
+              // Tappable alert when a customer sends a support message —
+              // takes the admin straight into the chat to reply.
+              const CustomerChatAlert(),
               // Loud alarm for orders unactioned past 5 minutes.
               const OrderAttentionAlarm(),
               // ── Header ──
               Row(children: [
-                const Icon(Icons.local_fire_department_rounded, color: _orange, size: 28),
-                const SizedBox(width: 6),
-                Text('HotBite', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20, color: const Color(0xFF101828))),
-                const SizedBox(width: 6),
-                Text('ADMIN', style: TextStyle(color: Colors.grey[500], fontWeight: FontWeight.w700, letterSpacing: 1, fontSize: 12)),
+                Container(
+                  width: 34, height: 34,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(colors: [_orange, _orangeDeep]),
+                    borderRadius: BorderRadius.circular(11),
+                    boxShadow: [BoxShadow(color: _orange.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4))],
+                  ),
+                  child: const Icon(Icons.local_fire_department_rounded, color: Colors.white, size: 20),
+                ),
+                const SizedBox(width: 9),
+                const Text('HotBite', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 20, color: Color(0xFF101828), letterSpacing: -0.3)),
+                const SizedBox(width: 7),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(color: _orange.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(7)),
+                  child: const Text('ADMIN', style: TextStyle(color: _orange, fontWeight: FontWeight.w800, letterSpacing: 1, fontSize: 10)),
+                ),
                 const Spacer(),
                 // ① Notifications bell
                 _NotificationBell(),
+                const SizedBox(width: 4),
                 // ② Account avatar
                 GestureDetector(
                   onTap: () => _showAccountMenu(context, ref, name),
-                  child: CircleAvatar(radius: 18, backgroundColor: _orange.withValues(alpha: 0.15),
-                      child: Text(initials, style: const TextStyle(color: _orange, fontWeight: FontWeight.w800, fontSize: 13))),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(colors: [_orange.withValues(alpha: 0.18), _orangeDeep.withValues(alpha: 0.18)]),
+                      border: Border.all(color: _orange.withValues(alpha: 0.35)),
+                    ),
+                    padding: const EdgeInsets.all(2),
+                    child: CircleAvatar(radius: 16, backgroundColor: Colors.white,
+                        child: Text(initials, style: const TextStyle(color: _orange, fontWeight: FontWeight.w900, fontSize: 13))),
+                  ),
                 ),
               ]),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               // ── Greeting ──
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('${_greeting()}, $name', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, height: 1.1, color: const Color(0xFF101828))),
-                  const SizedBox(height: 4),
+                  Text('${_greeting()},', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Colors.grey[600])),
+                  const SizedBox(height: 2),
+                  Text(name, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w900, height: 1.05, color: Color(0xFF101828), letterSpacing: -0.8)),
+                  const SizedBox(height: 6),
                   Text("Here's how HotBite is doing ${period == 'today' ? 'today' : _periodLabels[period]!.toLowerCase()}.",
                       style: TextStyle(color: Colors.grey[600], fontSize: 14)),
                 ])),
-                // ③ Period selector (working)
+                // ③ Period selector (working) — pill
                 PopupMenuButton<String>(
                   initialValue: period,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   onSelected: (v) => ref.read(adminOverviewPeriodProvider.notifier).state = v,
                   itemBuilder: (_) => _periodLabels.entries
                       .map((e) => PopupMenuItem(value: e.key, child: Text(e.value))).toList(),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.grey.shade300)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFE6E8EC)),
+                      boxShadow: const [BoxShadow(color: Color(0x0A101828), blurRadius: 10, offset: Offset(0, 4))],
+                    ),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text(_periodLabels[period]!, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text(_periodLabels[period]!, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                      const SizedBox(width: 2),
                       const Icon(Icons.keyboard_arrow_down_rounded, size: 18),
                     ]),
                   ),
                 ),
               ]),
-              const SizedBox(height: 16),
+              const SizedBox(height: 18),
 
               // ── System Health strip (live CPU/RAM/disk/connections) ──
               _healthStrip(context, ref),
@@ -146,7 +205,7 @@ class AdminOverviewScreen extends ConsumerWidget {
               // ── Needs attention ──
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                decoration: _softCard,
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('Needs attention', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: const Color(0xFF101828))),
                   const Divider(height: 20),
@@ -190,6 +249,7 @@ class AdminOverviewScreen extends ConsumerWidget {
             ],
           ),
         ),
+        ),
       ),
       bottomNavigationBar: _bottomNav(context),
     );
@@ -202,6 +262,7 @@ class AdminOverviewScreen extends ConsumerWidget {
       _Tool('Survival', Icons.speed_rounded, '/admin-survival'),
       _Tool('Margins', Icons.trending_up_rounded, '/admin-margins'),
       _Tool('Financials', Icons.account_balance_wallet_rounded, '/admin-financials'),
+      _Tool('Cash Flow', Icons.waterfall_chart_rounded, '/admin-cash-flow'),
       _Tool('Commissions', Icons.percent_rounded, '/admin-platform-earnings'),
       _Tool('Analytics', Icons.bar_chart_rounded, '/admin-analytics'),
       _Tool('Banking', Icons.account_balance_rounded, '/admin-banking'),
@@ -267,6 +328,7 @@ class AdminOverviewScreen extends ConsumerWidget {
       _Tool('Referral Rewards', Icons.share_rounded, '/admin-referral'),
     ]),
     _ToolCat('Support & Feedback', [
+      _Tool('Ratings & Reviews', Icons.star_rounded, '/admin-ratings-reviews'),
       _Tool('Support', Icons.support_agent_rounded, '/admin-chats'),
       _Tool('Support Requests', Icons.contact_support_rounded, '/admin-support-requests'),
       _Tool('Disputes', Icons.gavel_rounded, '/admin-disputes'),
@@ -409,36 +471,80 @@ class AdminOverviewScreen extends ConsumerWidget {
     );
   }
 
-  Widget _toolCategory(BuildContext context, _ToolCat cat) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(padding: const EdgeInsets.only(top: 8, bottom: 8, left: 2),
-              child: Text(cat.title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.grey[700]))),
-          Container(
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-            padding: const EdgeInsets.all(6),
-            child: Wrap(children: [
-              for (final t in cat.items)
-                SizedBox(
-                  width: (MediaQuery.of(context).size.width - 32 - 12) / 2,
-                  child: InkWell(
-                    onTap: () => Navigator.pushNamed(context, t.route),
-                    borderRadius: BorderRadius.circular(10),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
-                      child: Row(children: [
-                        Icon(t.icon, size: 18, color: _orange),
-                        const SizedBox(width: 8),
-                        Expanded(child: Text(t.label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: const Color(0xFF101828)), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        Icon(Icons.chevron_right_rounded, size: 16, color: Colors.grey[400]),
-                      ]),
+  Widget _toolCategory(BuildContext context, _ToolCat cat) {
+    const gap = 12.0;
+    // Four tiles per row, square-ish, filling the full content width.
+    final cols = 4;
+    final tileW = (MediaQuery.of(context).size.width - 32 - gap * (cols - 1)) / cols;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 12, left: 2),
+          child: Row(children: [
+            Container(
+              width: 4, height: 16,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [_orange, _orangeDeep]),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(cat.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF101828), letterSpacing: -0.2)),
+          ]),
+        ),
+        Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final t in cat.items)
+              SizedBox(
+                width: tileW,
+                child: _toolTile(context, t),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _toolTile(BuildContext context, _Tool t) => DecoratedBox(
+        decoration: _softCard,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            onTap: () => Navigator.pushNamed(context, t.route),
+            borderRadius: BorderRadius.circular(18),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 42, height: 42,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft, end: Alignment.bottomRight,
+                        colors: [_orange.withValues(alpha: 0.18), _orangeDeep.withValues(alpha: 0.08)],
+                      ),
+                      borderRadius: BorderRadius.circular(13),
                     ),
+                    child: Icon(t.icon, size: 21, color: _orange),
                   ),
-                ),
-            ]),
+                  const SizedBox(height: 8),
+                  Text(
+                    t.label,
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11, height: 1.15, fontWeight: FontWeight.w600, color: Color(0xFF344054)),
+                  ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 8),
-        ],
+        ),
       );
 
   static String _fmt(double v) {
@@ -454,29 +560,38 @@ class AdminOverviewScreen extends ConsumerWidget {
     return '${neg ? '-' : ''}$b.$frac';
   }
 
-  Widget _kpi(String label, String value, IconData icon, Color color, bool loading, VoidCallback onTap) => Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+  Widget _kpi(String label, String value, IconData icon, Color color, bool loading, VoidCallback onTap) => DecoratedBox(
+        decoration: _softCard,
+        child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(22),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-        child: Row(children: [
-          Container(width: 44, height: 44, decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
-              child: Icon(icon, color: color, size: 22)),
-          const SizedBox(width: 10),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: TextStyle(color: Colors.grey[600], fontSize: 12), maxLines: 2, overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 2),
-            loading
-                ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
-                    child: Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF111827)))),
-          ])),
+          borderRadius: BorderRadius.circular(22),
+          child: Padding(
+        padding: const EdgeInsets.all(15),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 42, height: 42,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft, end: Alignment.bottomRight,
+                colors: [color.withValues(alpha: 0.22), color.withValues(alpha: 0.10)],
+              ),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(icon, color: color, size: 21),
+          ),
+          const SizedBox(height: 12),
+          Text(label, style: TextStyle(color: Colors.grey[600], fontSize: 12, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+          const SizedBox(height: 3),
+          loading
+              ? const Padding(padding: EdgeInsets.symmetric(vertical: 3), child: SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+              : FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft,
+                  child: Text(value, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF111827), letterSpacing: -0.5))),
         ]),
       ),
+        ),
         ),
       );
 
@@ -491,10 +606,26 @@ class AdminOverviewScreen extends ConsumerWidget {
           ]))));
     return Container(
       padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(color: _ink, borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Color(0xFF221C2E), _ink, Color(0xFF0E0C13)],
+        ),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+        boxShadow: [BoxShadow(color: _ink.withValues(alpha: 0.35), blurRadius: 24, offset: const Offset(0, 12))],
+      ),
       child: Column(children: [
         Row(children: [
-          const Icon(Icons.memory_rounded, color: _orange, size: 34),
+          Container(
+            width: 46, height: 46,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: [_orange.withValues(alpha: 0.28), _orangeDeep.withValues(alpha: 0.14)]),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(Icons.memory_rounded, color: _orange, size: 26),
+          ),
+          const SizedBox(width: 2),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('AI Staff', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
@@ -503,13 +634,13 @@ class AdminOverviewScreen extends ConsumerWidget {
           const Icon(Icons.auto_awesome_rounded, color: _orange, size: 22),
         ]),
         const SizedBox(height: 16),
-        IntrinsicHeight(child: Row(children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
           stat(d['awaiting'] ?? 0, 'Awaiting approval', '/admin-ai-staff/suggestions'),
-          const VerticalDivider(color: Colors.white24),
+          Container(width: 1, height: 44, color: Colors.white24),
           stat(d['working'] ?? 0, 'Working', '/admin-ai-staff/suggestions'),
-          const VerticalDivider(color: Colors.white24),
+          Container(width: 1, height: 44, color: Colors.white24),
           stat(d['verified'] ?? 0, 'Verified fixes', '/admin-ai-staff'),
-        ])),
+        ]),
         const SizedBox(height: 16),
         SizedBox(width: double.infinity, child: ElevatedButton(
           onPressed: () => Navigator.pushNamed(context, '/admin-ai-staff'),
@@ -530,7 +661,9 @@ class AdminOverviewScreen extends ConsumerWidget {
       BuildContext context, WidgetRef ref, String name, String initials) {
     return Scaffold(
       backgroundColor: const Color(0xFFF4F5F7),
-      body: SafeArea(
+      body: DecoratedBox(
+        decoration: const BoxDecoration(gradient: _bgGradient),
+        child: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           children: [
@@ -588,6 +721,7 @@ class AdminOverviewScreen extends ConsumerWidget {
                 'Manage grocery stores', '/admin-grocery-products'),
           ],
         ),
+        ),
       ),
       bottomNavigationBar: _bottomNav(context),
     );
@@ -606,21 +740,38 @@ class AdminOverviewScreen extends ConsumerWidget {
         ]),
       );
 
-  Widget _manageTile(BuildContext context, IconData icon, String title, String sub, String route) => InkWell(
-        onTap: () => Navigator.pushNamed(context, route),
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-          child: Row(children: [
-            Icon(icon, color: _orange, size: 22),
-            const SizedBox(width: 10),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: TextStyle(fontWeight: FontWeight.w800, color: const Color(0xFF101828))),
-              Text(sub, style: TextStyle(color: Colors.grey[600], fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
-            ])),
-            Icon(Icons.chevron_right_rounded, color: Colors.grey[400], size: 18),
-          ]),
+  Widget _manageTile(BuildContext context, IconData icon, String title, String sub, String route) => DecoratedBox(
+        decoration: _softCard,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(22),
+          child: InkWell(
+            onTap: () => Navigator.pushNamed(context, route),
+            borderRadius: BorderRadius.circular(22),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(children: [
+                Container(
+                  width: 40, height: 40,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft, end: Alignment.bottomRight,
+                      colors: [_orange.withValues(alpha: 0.18), _orangeDeep.withValues(alpha: 0.10)],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: _orange, size: 20),
+                ),
+                const SizedBox(width: 11),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF101828), fontSize: 14.5)),
+                  const SizedBox(height: 1),
+                  Text(sub, style: TextStyle(color: Colors.grey[600], fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ])),
+                Icon(Icons.chevron_right_rounded, color: Colors.grey[400], size: 18),
+              ]),
+            ),
+          ),
         ),
       );
 
@@ -657,24 +808,50 @@ class AdminOverviewScreen extends ConsumerWidget {
     );
   }
 
-  Widget _bottomNav(BuildContext context) => BottomNavigationBar(
-        currentIndex: 0,
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: _orange,
-        unselectedItemColor: Colors.grey,
-        onTap: (i) {
-          switch (i) {
-            case 1: Navigator.pushNamed(context, '/admin-orders'); break;
-            case 2: Navigator.pushNamed(context, '/admin-ai-staff'); break;
-            case 3: Navigator.pushNamed(context, '/admin-analytics'); break;
-          }
-        },
-        items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'Overview'),
-          BottomNavigationBarItem(icon: Icon(Icons.receipt_long_rounded), label: 'Orders'),
-          BottomNavigationBarItem(icon: Icon(Icons.smart_toy_rounded), label: 'AI Staff'),
-          BottomNavigationBarItem(icon: Icon(Icons.bar_chart_rounded), label: 'Reports'),
-        ],
+  Widget _bottomNav(BuildContext context) => SafeArea(
+        top: false,
+        child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        decoration: BoxDecoration(
+          color: _ink,
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [BoxShadow(color: _ink.withValues(alpha: 0.30), blurRadius: 22, offset: const Offset(0, 10))],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            _navItem(context, Icons.home_rounded, 'Overview', true, null),
+            _navItem(context, Icons.receipt_long_rounded, 'Orders', false, '/admin-orders'),
+            _navItem(context, Icons.smart_toy_rounded, 'AI Staff', false, '/admin-ai-staff'),
+            _navItem(context, Icons.bar_chart_rounded, 'Reports', false, '/admin-analytics'),
+          ],
+        ),
+        ),
+      );
+
+  Widget _navItem(BuildContext context, IconData icon, String label, bool active, String? route) => Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: route == null ? null : () => Navigator.pushNamed(context, route),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: EdgeInsets.symmetric(horizontal: active ? 16 : 14, vertical: 10),
+            decoration: BoxDecoration(
+              gradient: active ? const LinearGradient(colors: [_orange, _orangeDeep]) : null,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 20, color: active ? Colors.white : Colors.white54),
+              if (active) ...[
+                const SizedBox(width: 7),
+                Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12.5)),
+              ],
+            ]),
+          ),
+        ),
       );
 }
 

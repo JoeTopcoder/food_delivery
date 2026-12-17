@@ -37,6 +37,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     ref.invalidate(usersByRoleProvider);
     ref.invalidate(userSearchProvider);
     ref.invalidate(userStatisticsProvider);
+    ref.invalidate(platformBreakdownProvider);
+    ref.invalidate(usersWithCardsProvider);
+    ref.invalidate(usersWithCartsProvider);
   }
 
   void _showUserDetails(user_models.User user) {
@@ -256,6 +259,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
             ),
           ),
 
+          // ── Platform split (Android vs iOS) ───────────────────────────────
+          const _PlatformBreakdownBanner(),
+
           // ── User List ─────────────────────────────────────────────────────
           Expanded(
             child: RefreshIndicator(
@@ -278,13 +284,25 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                   final addressMap =
                       ref.watch(userDefaultAddressesProvider).valueOrNull ??
                           const <String, String>{};
+                  final cards = ref.watch(usersWithCardsProvider).valueOrNull;
+                  final cartUsers =
+                      ref.watch(usersWithCartsProvider).valueOrNull;
                   return ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     itemCount: users.length,
                     itemBuilder: (context, index) {
                       final user = users[index];
+                      final cardStatus = cards == null
+                          ? null
+                          : cards.verified.contains(user.id)
+                              ? 'verified'
+                              : cards.anyCard.contains(user.id)
+                                  ? 'unverified'
+                                  : 'none';
                       return _UserCard(
                         user: user,
+                        cardStatus: cardStatus,
+                        hasCart: cartUsers?.contains(user.id) ?? false,
                         address: user.address?.trim().isNotEmpty == true
                             ? user.address
                             : addressMap[user.id],
@@ -317,11 +335,167 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
   }
 }
 
+// ─── Platform Breakdown Banner ───────────────────────────────────────────────
+
+/// Compact banner at the top of User Management showing what share of the user
+/// base is on Android vs iOS (vs Web). Percentages are of users who HAVE a
+/// platform recorded; older accounts with no platform yet are noted separately
+/// so they don't skew the split.
+class _PlatformBreakdownBanner extends ConsumerWidget {
+  const _PlatformBreakdownBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(platformBreakdownProvider);
+    return async.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (d) {
+        final known = d['known'] ?? 0;
+        if (known == 0) return const SizedBox.shrink();
+        final android = d['android'] ?? 0;
+        final ios = d['ios'] ?? 0;
+        final web = d['web'] ?? 0;
+        final unknown = d['unknown'] ?? 0;
+
+        double pct(int n) => known == 0 ? 0 : 100.0 * n / known;
+        String p(int n) => '${pct(n).toStringAsFixed(1)}%';
+
+        const androidColor = Color(0xFF3DDC84);
+        const iosColor = Color(0xFF111827);
+        const webColor = Color(0xFF2563EB);
+
+        final leader = android == ios
+            ? 'Android and iOS are even'
+            : android > ios
+                ? 'Android leads by ${(pct(android) - pct(ios)).toStringAsFixed(1)} pts'
+                : 'iOS leads by ${(pct(ios) - pct(android)).toStringAsFixed(1)} pts';
+
+        final segments = <({int n, Color c})>[
+          (n: android, c: androidColor),
+          (n: ios, c: iosColor),
+          if (web > 0) (n: web, c: webColor),
+        ];
+
+        return Container(
+          margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardColor,
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.devices_rounded,
+                      size: 16, color: Color(0xFF6B7280)),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'Platform Split',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  const Spacer(),
+                  Text(
+                    leader,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: android >= ios ? androidColor : iosColor,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              // Proportional bar
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: SizedBox(
+                  height: 12,
+                  child: Row(
+                    children: [
+                      for (final s in segments)
+                        if (s.n > 0)
+                          Expanded(
+                            flex: s.n,
+                            child: Container(color: s.c),
+                          ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 14,
+                runSpacing: 6,
+                children: [
+                  _legend(Icons.android, 'Android', p(android), android,
+                      androidColor),
+                  _legend(Icons.apple, 'iOS', p(ios), ios, iosColor),
+                  if (web > 0)
+                    _legend(Icons.language, 'Web', p(web), web, webColor),
+                ],
+              ),
+              if (unknown > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '$known of ${d['total'] ?? known} users have a platform recorded '
+                  '· $unknown not yet tracked',
+                  style: const TextStyle(
+                      fontSize: 11, color: Color(0xFF9CA3AF)),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _legend(
+      IconData icon, String label, String pct, int count, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 5),
+        Text(
+          '$label  ',
+          style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280)),
+        ),
+        Text(
+          pct,
+          style: TextStyle(
+              fontSize: 13, fontWeight: FontWeight.w800, color: color),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          '($count)',
+          style: const TextStyle(fontSize: 11, color: Color(0xFF9CA3AF)),
+        ),
+      ],
+    );
+  }
+}
+
 // ─── User Card ──────────────────────────────────────────────────────────────
 
 class _UserCard extends StatelessWidget {
   final user_models.User user;
   final String? address;
+  /// 'verified' (has a usable card), 'unverified' (card added but not verified),
+  /// 'none' (no card on file), or null while the card data is still loading.
+  final String? cardStatus;
+  /// Whether the customer has items sitting in a server-synced cart right now.
+  final bool hasCart;
   final VoidCallback onDetails;
   final VoidCallback onBanToggle;
   final VoidCallback onWalletAdjust;
@@ -329,6 +503,8 @@ class _UserCard extends StatelessWidget {
   const _UserCard({
     required this.user,
     this.address,
+    this.cardStatus,
+    this.hasCart = false,
     required this.onDetails,
     required this.onBanToggle,
     required this.onWalletAdjust,
@@ -475,35 +651,43 @@ class _UserCard extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 4),
-                    Row(
+                    // Wrap (not Row) so the role / platform / card / phone chips
+                    // flow onto a second line instead of overflowing when they
+                    // don't all fit — "Card • unverified" is wide enough to blow
+                    // out a fixed Row on narrow phones.
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         _badge(_roleLabel, _roleColor, small: true),
-                        if (user.devicePlatform != null) ...[
-                          const SizedBox(width: 6),
+                        if (user.devicePlatform != null)
                           _platformChip(user.devicePlatform!),
-                        ],
-                        if (user.phone != null) ...[
-                          const SizedBox(width: 6),
-                          const Icon(
-                            Icons.phone,
-                            size: 11,
-                            color: Color(0xFF9CA3AF),
-                          ),
-                          const SizedBox(width: 2),
-                          // Flexible + ellipsis so a long phone number can't
-                          // overflow the row.
-                          Flexible(
-                            child: Text(
-                              user.phone!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Color(0xFF9CA3AF),
-                              ),
+                        if (cardStatus != null) _cardChip(cardStatus!),
+                        if (hasCart) _cartChip(),
+                        if (user.phone != null && user.phone!.isNotEmpty)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 150),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.phone,
+                                    size: 11, color: Color(0xFF9CA3AF)),
+                                const SizedBox(width: 2),
+                                Flexible(
+                                  child: Text(
+                                    user.phone!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Color(0xFF9CA3AF),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
                       ],
                     ),
                   ],
@@ -634,6 +818,63 @@ class _UserCard extends StatelessWidget {
               fontWeight: FontWeight.w600,
               color: color,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Shows at a glance whether the user has a payment card on file:
+  /// green = verified/usable, amber = added but not verified, grey = none.
+  Widget _cardChip(String status) {
+    final (IconData icon, String label, Color color) = switch (status) {
+      'verified' => (Icons.credit_card_rounded, 'Card', const Color(0xFF10B981)),
+      'unverified' => (
+          Icons.credit_card_rounded,
+          'Card • unverified',
+          const Color(0xFFF59E0B)
+        ),
+      _ => (Icons.credit_card_off_rounded, 'No card', const Color(0xFF9CA3AF)),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: color),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: TextStyle(
+                fontSize: 10, fontWeight: FontWeight.w600, color: color),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Green "In cart" chip shown when the customer has items waiting in a cart.
+  Widget _cartChip() {
+    const color = Color(0xFF16A34A);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.shopping_cart_rounded, size: 11, color: color),
+          SizedBox(width: 3),
+          Text(
+            'In cart',
+            style: TextStyle(
+                fontSize: 10, fontWeight: FontWeight.w700, color: color),
           ),
         ],
       ),

@@ -400,8 +400,14 @@ export async function handle(request: Request): Promise<Response> {
     // but no longer drives the customer-facing fee.)
     void serviceFeeRate;
     const svcBase = subtotal + deliveryFee;
+    // Hard cap (service_fee_cap, default J$650): the fee grows with basket size
+    // but never exceeds the ceiling.
+    const serviceFeeCap = await getConfig("service_fee_cap", 650);
     const platformServiceFee =
-      Math.round(((svcBase * 0.029) + 46.50 + 155.00) / (1 - 0.029) * 100) / 100;
+      Math.round(Math.min(
+        ((svcBase * 0.029) + 46.50 + 155.00) / (1 - 0.029),
+        serviceFeeCap,
+      ) * 100) / 100;
     const orderTotal = Math.round((subtotal - promoDiscount + deliveryFee + platformServiceFee + tax) * 100) / 100;
     const grandTotal = Math.round((orderTotal + driverTip) * 100) / 100;
     // Commission: per-store rate overrides global default_commission_rate.

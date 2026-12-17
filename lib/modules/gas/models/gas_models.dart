@@ -1,5 +1,6 @@
 // Cooking Gas (LPG) module models. Money is stored server-side in JMD CENTS
 // (bigint); these models keep cents and expose dollar getters for display.
+import 'package:material_ui/material_ui.dart' show Color;
 import '../../../config/app_constants.dart';
 
 int _int(dynamic v) => v == null ? 0 : (v is int ? v : int.tryParse(v.toString()) ?? 0);
@@ -15,6 +16,56 @@ String gasMoney(int cents) {
   final intPart = parts[0].replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => ',');
   return '${AppConstants.currencySymbol}$intPart.${parts[1]}';
+}
+
+/// Parse a `#RRGGBB` (or `#AARRGGBB`) hex string to a Color; [fallback] on error.
+Color gasHexColor(String? hex, Color fallback) {
+  if (hex == null) return fallback;
+  var h = hex.trim().replaceFirst('#', '');
+  if (h.length == 6) h = 'FF$h';
+  if (h.length != 8) return fallback;
+  final v = int.tryParse(h, radix: 16);
+  return v == null ? fallback : Color(v);
+}
+
+/// Admin-editable branding for the customer gas section (DB-driven; changes
+/// apply without a new app build).
+class GasBranding {
+  final String brandName;
+  final String? logoUrl;
+  final String primaryColorHex;
+  final String accentColorHex;
+  final String heroTitle;
+  final String heroSubtitle;
+  final List<String> banners;
+  final bool showBanners;
+
+  const GasBranding({
+    this.brandName = 'FESGAS',
+    this.logoUrl,
+    this.primaryColorHex = '#0C57A7',
+    this.accentColorHex = '#E2231A',
+    this.heroTitle = 'Cooking Gas',
+    this.heroSubtitle = 'Delivered to your door',
+    this.banners = const [],
+    this.showBanners = true,
+  });
+
+  Color get primaryColor => gasHexColor(primaryColorHex, const Color(0xFF0C57A7));
+  Color get accentColor => gasHexColor(accentColorHex, const Color(0xFFE2231A));
+
+  static const fallback = GasBranding();
+
+  factory GasBranding.fromMap(Map<String, dynamic> m) => GasBranding(
+        brandName: m['brand_name']?.toString() ?? 'FESGAS',
+        logoUrl: (m['logo_url']?.toString().isEmpty ?? true) ? null : m['logo_url'].toString(),
+        primaryColorHex: m['primary_color']?.toString() ?? '#0C57A7',
+        accentColorHex: m['accent_color']?.toString() ?? '#E2231A',
+        heroTitle: m['hero_title']?.toString() ?? 'Cooking Gas',
+        heroSubtitle: m['hero_subtitle']?.toString() ?? 'Delivered to your door',
+        banners: (m['banners'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+        showBanners: m['show_banners'] == null ? true : _bool(m['show_banners']),
+      );
 }
 
 class GasSupplier {
@@ -97,6 +148,7 @@ class GasProduct {
   final int stockQty;
   final bool exchangeAvailable;
   final bool newAvailable;
+  final bool isActive;
 
   const GasProduct({
     required this.id,
@@ -111,6 +163,7 @@ class GasProduct {
     this.stockQty = 0,
     this.exchangeAvailable = true,
     this.newAvailable = false,
+    this.isActive = true,
   });
 
   bool get inStock => stockQty > 0;
@@ -128,6 +181,7 @@ class GasProduct {
         stockQty: _int(m['stock_qty']),
         exchangeAvailable: _bool(m['exchange_available']),
         newAvailable: _bool(m['new_available']),
+        isActive: m['is_active'] == null ? true : _bool(m['is_active']),
       );
 }
 

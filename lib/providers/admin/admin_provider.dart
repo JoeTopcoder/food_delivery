@@ -129,6 +129,62 @@ final userStatisticsProvider =
       return adminService.getUserStatistics();
     });
 
+/// Which users have a card on file (and which of those are verified), so the
+/// admin user list can show a "Card" / "No card" chip per user. saved_cards is
+/// owner-only under RLS, so this goes through the SECURITY DEFINER
+/// `admin_users_with_cards` RPC. Returns (anyCard, verifiedCard) id sets.
+final usersWithCardsProvider = riverpod_pkg.FutureProvider.autoDispose<
+    ({Set<String> anyCard, Set<String> verified})>((ref) async {
+  try {
+    final res = await SupabaseConfig.client.rpc('admin_users_with_cards');
+    final map = (res as Map).cast<String, dynamic>();
+    Set<String> toSet(dynamic v) =>
+        ((v as List?) ?? const []).map((e) => e.toString()).toSet();
+    return (anyCard: toSet(map['any']), verified: toSet(map['verified']));
+  } catch (_) {
+    return (anyCard: <String>{}, verified: <String>{});
+  }
+});
+
+/// Which customers currently have items sitting in a server-synced cart (food
+/// or grocery), so the admin user list can flag "In cart" per user — LIVE.
+///
+/// Backed by a Supabase Realtime stream on customer_carts (added to the
+/// supabase_realtime publication in migration 20261212140000), so the chip
+/// appears/disappears the moment a cart fills or empties, no refresh needed.
+/// Realtime respects RLS: the `customer_carts_admin_read` (is_admin()) policy
+/// lets admins see every cart. Emits the set of user_ids with a non-empty cart.
+final usersWithCartsProvider =
+    riverpod_pkg.StreamProvider.autoDispose<Set<String>>((ref) {
+  return SupabaseConfig.client
+      .from('customer_carts')
+      .stream(primaryKey: ['user_id', 'cart_type']).map((rows) {
+    final ids = <String>{};
+    for (final r in rows) {
+      final count = (r['item_count'] as num?)?.toInt() ?? 0;
+      final uid = r['user_id']?.toString();
+      if (count > 0 && uid != null) ids.add(uid);
+    }
+    return ids;
+  });
+});
+
+/// Cash Flow data, keyed by the selected window + granularity.
+typedef CashFlowArgs = ({DateTime from, DateTime to, String gran});
+final cashFlowProvider = riverpod_pkg.FutureProvider.autoDispose
+    .family<Map<String, dynamic>, CashFlowArgs>((ref, a) async {
+  return ref
+      .watch(adminServiceProvider)
+      .getCashFlow(from: a.from, to: a.to, granularity: a.gran);
+});
+
+/// Platform breakdown (Android vs iOS vs Web) across the whole user base.
+final platformBreakdownProvider =
+    riverpod_pkg.FutureProvider.autoDispose<Map<String, int>>((ref) async {
+      final adminService = ref.watch(adminServiceProvider);
+      return adminService.getPlatformBreakdown();
+    });
+
 /// In-memory last-known super-admin result, keyed by user id. Survives provider
 /// re-runs (it's autoDispose) so a brief backend hiccup can't flip the UI.
 final Map<String, bool> _superAdminMemCache = {};

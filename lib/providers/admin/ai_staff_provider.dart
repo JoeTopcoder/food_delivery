@@ -197,7 +197,7 @@ final adminOverviewStatsProvider =
   }
 
   final channel = Supabase.instance.client.channel('admin_overview_$period');
-  for (final table in ['orders', 'drivers', 'restaurants']) {
+  for (final table in ['orders', 'drivers', 'restaurants', 'gas_orders']) {
     channel.onPostgresChanges(
       event: PostgresChangeEvent.all,
       schema: 'public',
@@ -252,7 +252,18 @@ final adminOverviewStatsProvider =
     if (from != null) q = q.gte('ordered_at', from.toIso8601String());
     return q;
   }(), const <dynamic>[]);
-  final orders = ordersRows.length;
+  var orders = ordersRows.length;
+
+  // Cooking Gas — count in-progress gas orders too (mirrors the gas tab in
+  // Order Management). Gas lives in its own table with its own status set.
+  const gasTerminal =
+      '(cancelled,rejected,refunded,refund_pending,delivered,exchange_completed,completed,failed_delivery)';
+  final gasActiveRows = await guarded(() {
+    var q = client.from('gas_orders').select('id').not('status', 'in', gasTerminal);
+    if (from != null) q = q.gte('placed_at', from.toIso8601String());
+    return q;
+  }(), const <dynamic>[]);
+  orders += gasActiveRows.length;
 
   // Delivered orders in window: one fetch gives both figures.
   //  • Total sales (GMV)   = sum of total_amount (all sales the company made)
@@ -370,12 +381,44 @@ final adminOverviewStatsProvider =
           .eq('is_open', true),
       const <dynamic>[]);
 
+  // ── Cooking Gas money (JMD cents → dollars) ───────────────────────────────
+  // Same discipline as get_financial_statistics / get_gas_financials:
+  //  • Gas sales      = cash collected (total_cents), paid non-refunded orders.
+  //  • Gas platform revenue = service fees + supplier commission + delivery
+  //    (deposits & supplier payout are liabilities, never counted as revenue).
+  // Windowed by placed_at so it matches the selected period.
+  final gasRows = await guarded(() {
+    var q = client
+        .from('gas_orders')
+        .select('total_cents, items_cents, delivery_cents, service_fee_cents, '
+            'supplier_id, gas_suppliers(commission_bps)')
+        .eq('payment_status', 'paid')
+        .neq('status', 'refunded');
+    if (from != null) q = q.gte('placed_at', from.toIso8601String());
+    return q;
+  }(), const <dynamic>[]);
+  double gasSales = 0;
+  double gasPlatformRevenue = 0;
+  double cents(Map m, String k) => ((m[k] as num?)?.toDouble() ?? 0) / 100.0;
+  for (final row in gasRows) {
+    final r = row as Map;
+    gasSales += cents(r, 'total_cents');
+    final sup = r['gas_suppliers'];
+    final bps = (sup is Map ? (sup['commission_bps'] as num?) : null)?.toDouble() ?? 0;
+    final commission = cents(r, 'items_cents') * bps / 10000.0;
+    gasPlatformRevenue +=
+        cents(r, 'service_fee_cents') + cents(r, 'delivery_cents') + commission;
+  }
+  // Fold gas into the headline figures (gas platform revenue is pure profit —
+  // supplier payout has already been excluded, matching the Financials screen).
+  totalSales += gasSales;
+
   return {
     'total_sales': totalSales,
     // Platform revenue card shows the cash-basis figure (matches Financials
     // "Net Revenue (Cash Basis)"): unpaid driver pay is added back until settled.
-    'platform_revenue': cashBasedPlatformRevenue,
-    'accounting_net_revenue': accountingNetRevenue,
+    'platform_revenue': cashBasedPlatformRevenue + gasPlatformRevenue,
+    'accounting_net_revenue': accountingNetRevenue + gasPlatformRevenue,
     'driver_payouts_outstanding': driverOutstanding,
     'driver_payouts_completed': driverCompleted,
     // Back-compat: existing readers of 'revenue' get gross sales as before.

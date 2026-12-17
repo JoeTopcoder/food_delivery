@@ -334,6 +334,9 @@
   static double deliverySurgeMultiplier = 1.0; // multiplier, not currency
   static double driverPayPercent = 0.80; // share, not currency
   static double minDeliveryFee = 700.0;
+  // Hard maximum delivery fee (JMD). 0 disables the cap. Overridden from
+  // app_config `delivery_max_fee` at startup.
+  static double maxDeliveryFee = 1250.0;
   static double driverBonusPerOrder = 0.0;
 
   // Driver pay ($1.50/mile compliance)

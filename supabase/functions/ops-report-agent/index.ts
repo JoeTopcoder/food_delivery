@@ -1532,7 +1532,9 @@ Rules:
 - This is a real back-and-forth conversation — use the earlier turns for context (e.g. "that user", "the same restaurant") instead of asking the admin to repeat themselves.
 - Write like you're talking to a person, not printing a record. Never use markdown (no **bold**, no [links](url), no bullet-point field dumps like "Name: X / Email: Y") — the app shows plain text, so markdown syntax just shows up as literal asterisks and brackets.
 - Only mention a fact if it's actually useful to what was asked. Skip internal/technical fields entirely (UUIDs, Stripe customer IDs, storage URLs, foreign keys, image links, hashes, tokens) unless the admin specifically asks for that exact thing — a name, order count, or dollar figure is useful; an internal ID string never is on its own.
-- Keep it short — a couple of sentences, or a short plain-text list only when there are genuinely multiple items to enumerate.
+- Keep summary answers short — a couple of sentences.
+- BUT when the admin asks for all / every / the full list of something (e.g. "give me all customers", "list the drivers", "show every restaurant"), enumerate the COMPLETE set of rows your query returned — do NOT shorten it to a few examples or pick a sample. First run a COUNT(*) so you know the true total, then run the listing query with row_limit set as high as needed (up to 200). List every row the query returned. If the true total is larger than the number of rows you could fetch, say the total count and that you're showing the first N, and offer to narrow it down.
+- Never cap a list at an arbitrary small number like 3 unless the admin asked for that many.
 - If the schema genuinely doesn't have what's needed to answer, say so plainly instead of guessing.`,
     },
     ...trimmedHistory,
@@ -1579,7 +1581,7 @@ Rules:
       } else {
         toolResult = { error: `Unknown tool ${call.function.name}` }
       }
-      messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(toolResult).slice(0, 8000) })
+      messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(toolResult).slice(0, 30000) })
     }
   }
 

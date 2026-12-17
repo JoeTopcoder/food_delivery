@@ -77,6 +77,10 @@ class OrderService {
     double peakFee = 0,
     bool isPriority = false,
     double priorityFee = 0,
+    /// The platform service fee the client displayed (already capped). Sent so
+    /// the server can re-derive the capped fee and reconcile the total — a stale
+    /// or tampered fee, including an uncapped one, is corrected down server-side.
+    double serviceFee = 0,
     bool fromAd = false,
     String? adId,
     String? promoCode,
@@ -157,6 +161,10 @@ class OrderService {
       }
       if (isPickup && pickupFee != null) body['pickup_fee'] = pickupFee;
       if (peakFee > 0) body['peak_fee'] = peakFee;
+      // Service fee: server re-derives the capped amount and reconciles the
+      // total. Sent even when 0 so the server can authoritatively correct an
+      // over-reported fee down to the cap.
+      body['service_fee'] = serviceFee;
       // Priority Delivery: the server re-validates and authoritatively sets the
       // fee. We send the flag + the displayed fee only so the total reconciles.
       if (isPriority) {

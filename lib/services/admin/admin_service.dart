@@ -140,6 +140,69 @@ class AdminService {
     }
   }
 
+  /// Platform split across the user base (Android vs iOS vs Web).
+  ///
+  /// Returns live counts per `device_platform` plus the total. Percentages are
+  /// computed by the UI over users who HAVE a platform recorded (older accounts
+  /// that pre-date platform tracking have a NULL value and are reported
+  /// separately as `unknown`, so they don't skew the Android/iOS split).
+  Future<Map<String, int>> getPlatformBreakdown() async {
+    try {
+      Future<int> countPlatform(String p) async {
+        final r = await _supabaseClient
+            .from(AppConstants.tableUsers)
+            .select('id')
+            .eq('device_platform', p)
+            .count();
+        return r.count;
+      }
+
+      final total = (await _supabaseClient
+              .from(AppConstants.tableUsers)
+              .select('id')
+              .count())
+          .count;
+      final android = await countPlatform('android');
+      final ios = await countPlatform('ios');
+      final web = await countPlatform('web');
+      final known = android + ios + web;
+
+      return {
+        'total': total,
+        'android': android,
+        'ios': ios,
+        'web': web,
+        'known': known,
+        'unknown': total - known,
+      };
+    } catch (e) {
+      AppLogger.error('Error fetching platform breakdown: $e');
+      return {};
+    }
+  }
+
+  /// Cash Flow: money in vs money out, netted to each order's date and bucketed
+  /// by day/week/month across verticals. Backed by the `admin_cash_flow` RPC,
+  /// which reuses the same per-order cost model as get_financial_statistics so
+  /// the figures reconcile with the Financials screen.
+  Future<Map<String, dynamic>> getCashFlow({
+    required DateTime from,
+    required DateTime to,
+    required String granularity,
+  }) async {
+    try {
+      final res = await _supabaseClient.rpc('admin_cash_flow', params: {
+        'p_from': from.toUtc().toIso8601String(),
+        'p_to': to.toUtc().toIso8601String(),
+        'p_granularity': granularity,
+      });
+      return (res as Map).cast<String, dynamic>();
+    } catch (e) {
+      AppLogger.error('Error fetching cash flow: $e');
+      return {};
+    }
+  }
+
   /// Ban/unban user – uses a server-side RPC that guarantees exactly one row
   /// is updated, verifies admin permissions, and prevents self-ban.
   Future<void> toggleUserStatus(String userId, bool isActive) async {
@@ -369,6 +432,49 @@ class AdminService {
       AppLogger.info('Order email updated for restaurant $restaurantId');
     } catch (e) {
       AppLogger.error('Error updating restaurant email: $e');
+      rethrow;
+    }
+  }
+
+  /// Update a restaurant's core profile information (name, cuisine, contact,
+  /// address, delivery fee, prep/ETA and hours). Only the keys present in
+  /// [fields] are written; callers should pass already-validated values.
+  Future<void> updateRestaurantInfo(
+    String restaurantId,
+    Map<String, dynamic> fields,
+  ) async {
+    if (fields.isEmpty) return;
+    try {
+      await _supabaseClient
+          .from(AppConstants.tableRestaurants)
+          .update(fields)
+          .eq('id', restaurantId);
+      AppLogger.info(
+        'Updated info for restaurant $restaurantId: ${fields.keys.join(', ')}',
+      );
+    } catch (e) {
+      AppLogger.error('Error updating restaurant info: $e');
+      rethrow;
+    }
+  }
+
+  /// Update a driver's core profile information (name, phone, licence, vehicle
+  /// details). Only the keys present in [fields] are written.
+  Future<void> updateDriverInfo(
+    String driverId,
+    Map<String, dynamic> fields,
+  ) async {
+    if (fields.isEmpty) return;
+    try {
+      await _supabaseClient
+          .from(AppConstants.tableDrivers)
+          .update(fields)
+          .eq('id', driverId);
+      AppLogger.info(
+        'Updated info for driver $driverId: ${fields.keys.join(', ')}',
+      );
+    } catch (e) {
+      AppLogger.error('Error updating driver info: $e');
       rethrow;
     }
   }

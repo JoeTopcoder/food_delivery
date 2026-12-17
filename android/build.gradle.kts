@@ -44,6 +44,19 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 subprojects {
+    // Hard-disable every Android lint task in plugin modules. The Stripe plugin's
+    // lintVitalAnalyzeRelease resolves a restricted Google artifact
+    // (play-services-tapandpay) that isn't in public Maven and fails the release
+    // build. lint.checkReleaseBuilds=false isn't enough on newer AGP (the analyze
+    // task is separate), so disable the tasks outright — lint isn't needed to
+    // produce a working APK.
+    tasks.configureEach {
+        if (name.startsWith("lint")) {
+            enabled = false
+        }
+    }
+}
+subprojects {
     project.evaluationDependsOn(":app")
     // Force all plugins to compile with Java 17 and suppress obsolete-options warnings
     tasks.withType<JavaCompile>().configureEach {
@@ -62,6 +75,14 @@ subprojects {
                 if ((androidLib.compileSdk ?: 0) < 35) {
                     androidLib.compileSdk = 35
                 }
+                // Skip Android lint on plugin modules for release builds. The
+                // Stripe plugin's lintVitalAnalyzeRelease pulls a restricted
+                // Google artifact (play-services-tapandpay) that isn't in public
+                // Maven, which fails the whole release build. Lint is a static
+                // check, not required to produce a working APK, so turn it off
+                // for the library subprojects.
+                androidLib.lint.checkReleaseBuilds = false
+                androidLib.lint.abortOnError = false
                 if (androidLib.namespace == null) {
                     val manifestFile = file("src/main/AndroidManifest.xml")
                     if (manifestFile.exists()) {

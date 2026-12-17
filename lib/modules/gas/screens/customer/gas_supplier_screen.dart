@@ -16,14 +16,31 @@ class _Option {
   String get key => '${product.id}|$type';
 }
 
-class GasSupplierScreen extends ConsumerStatefulWidget {
+/// Full-screen single-supplier storefront (its own Fesco-branded app bar).
+class GasSupplierScreen extends ConsumerWidget {
   const GasSupplierScreen({super.key, required this.supplier});
   final GasSupplier supplier;
   @override
-  ConsumerState<GasSupplierScreen> createState() => _GasSupplierScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final b = ref.watch(gasBrandingProvider).valueOrNull ?? GasBranding.fallback;
+    return Scaffold(
+      appBar: GasBrand.brandAppBar(context,
+          name: b.brandName, logoUrl: b.logoUrl, color: b.primaryColor),
+      body: GasStorefront(supplier: supplier),
+    );
+  }
 }
 
-class _GasSupplierScreenState extends ConsumerState<GasSupplierScreen> {
+/// The storefront body (mode toggle, cylinder options, live quote + checkout
+/// bar) WITHOUT a Scaffold, so it can be embedded in the landing page too.
+class GasStorefront extends ConsumerStatefulWidget {
+  const GasStorefront({super.key, required this.supplier});
+  final GasSupplier supplier;
+  @override
+  ConsumerState<GasStorefront> createState() => _GasSupplierScreenState();
+}
+
+class _GasSupplierScreenState extends ConsumerState<GasStorefront> {
   String _mode = 'exchange';
   String? _selKey;
   int _qty = 1;
@@ -64,9 +81,9 @@ class _GasSupplierScreenState extends ConsumerState<GasSupplierScreen> {
   @override
   Widget build(BuildContext context) {
     final productsAsync = ref.watch(gasProductsProvider(widget.supplier.id));
-    return Scaffold(
-      appBar: GasBrand.appBar(context),
-      body: productsAsync.when(
+    final branding = ref.watch(gasBrandingProvider).valueOrNull ?? GasBranding.fallback;
+    final accent = branding.primaryColor;
+    return productsAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Could not load products.\n$e', textAlign: TextAlign.center)),
         data: (products) {
@@ -76,9 +93,9 @@ class _GasSupplierScreenState extends ConsumerState<GasSupplierScreen> {
             ListView(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 200),
               children: [
-                const _Banner(),
+                _HeroBanner(branding: branding),
                 const SizedBox(height: 16),
-                _ModeToggle(mode: _mode, onChanged: (m) => setState(() { _mode = m; _selKey = null; })),
+                _ModeToggle(mode: _mode, accent: accent, onChanged: (m) => setState(() { _mode = m; _selKey = null; })),
                 const SizedBox(height: 16),
                 const Text('Choose Cylinder Size', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 10),
@@ -90,6 +107,7 @@ class _GasSupplierScreenState extends ConsumerState<GasSupplierScreen> {
                     _OptionRow(
                       option: o,
                       selected: _selKey == o.key,
+                      accent: accent,
                       onTap: o.product.inStock ? () => setState(() => _selKey = o.key) : null,
                     ),
               ],
@@ -100,6 +118,7 @@ class _GasSupplierScreenState extends ConsumerState<GasSupplierScreen> {
                 child: _SummaryBar(
                   supplierId: widget.supplier.id,
                   line: _line(sel),
+                  accent: accent,
                   origin: _origin,
                   qty: _qty,
                   onQty: (d) => setState(() => _qty = (_qty + d).clamp(1, 99)),
@@ -108,38 +127,106 @@ class _GasSupplierScreenState extends ConsumerState<GasSupplierScreen> {
               ),
           ]);
         },
-      ),
-    );
+      );
   }
 }
 
-class _Banner extends StatelessWidget {
-  const _Banner();
+/// Brand hero: a promo-banner carousel (admin-editable) when banners exist,
+/// else a coloured gradient card with the brand's hero text.
+class _HeroBanner extends StatefulWidget {
+  const _HeroBanner({required this.branding});
+  final GasBranding branding;
+  @override
+  State<_HeroBanner> createState() => _HeroBannerState();
+}
+
+class _HeroBannerState extends State<_HeroBanner> {
+  final _ctrl = PageController();
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 140,
-      width: double.infinity,
-      decoration: BoxDecoration(gradient: GasBrand.flameGradient, borderRadius: BorderRadius.circular(18)),
-      padding: const EdgeInsets.all(18),
-      child: Stack(children: [
-        Positioned(right: -6, bottom: -10,
-            child: Icon(Icons.local_fire_department_rounded, size: 120, color: Colors.white.withValues(alpha: 0.22))),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: const [
-          Text('Cooking Gas Delivery',
-              style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900, height: 1.05)),
-          SizedBox(height: 8),
-          Text('Exchange your empty cylinder or get a new one delivered to your doorstep.',
-              style: TextStyle(color: Colors.white, fontSize: 12.5, height: 1.3)),
+    final b = widget.branding;
+    final banners = b.showBanners ? b.banners : const <String>[];
+    if (banners.isEmpty) {
+      // Gradient fallback with the brand hero text.
+      final p = b.primaryColor;
+      return Container(
+        height: 150,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [p, Color.lerp(p, Colors.black, 0.28) ?? p],
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        padding: const EdgeInsets.all(18),
+        child: Stack(children: [
+          Positioned(right: -6, bottom: -10,
+              child: Icon(Icons.local_fire_department_rounded, size: 120, color: Colors.white.withValues(alpha: 0.18))),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(b.heroTitle,
+                style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900, height: 1.05)),
+            const SizedBox(height: 8),
+            Text(b.heroSubtitle,
+                style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.3)),
+          ]),
         ]),
-      ]),
-    );
+      );
+    }
+    return Column(children: [
+      const SizedBox(height: 8),
+      AspectRatio(
+        aspectRatio: 4 / 5,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: PageView.builder(
+            controller: _ctrl,
+            itemCount: banners.length,
+            onPageChanged: (i) => setState(() => _page = i),
+            itemBuilder: (_, i) => Image.network(
+              banners[i],
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(color: b.primaryColor.withValues(alpha: 0.1)),
+              loadingBuilder: (c, w, p) => p == null
+                  ? w
+                  : Container(
+                      color: b.primaryColor.withValues(alpha: 0.06),
+                      child: const Center(child: CircularProgressIndicator())),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      if (banners.length > 1)
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (int i = 0; i < banners.length; i++)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              width: i == _page ? 18 : 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: i == _page ? b.primaryColor : b.primaryColor.withValues(alpha: 0.3),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+        ]),
+    ]);
   }
 }
 
 class _ModeToggle extends StatelessWidget {
-  const _ModeToggle({required this.mode, required this.onChanged});
+  const _ModeToggle({required this.mode, required this.accent, required this.onChanged});
   final String mode;
+  final Color accent;
   final void Function(String) onChanged;
   @override
   Widget build(BuildContext context) {
@@ -166,7 +253,7 @@ class _ModeToggle extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
             decoration: BoxDecoration(
-              color: active ? GasBrand.orange : Colors.transparent,
+              color: active ? accent : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -191,9 +278,10 @@ class _ModeToggle extends StatelessWidget {
 }
 
 class _OptionRow extends StatelessWidget {
-  const _OptionRow({required this.option, required this.selected, required this.onTap});
+  const _OptionRow({required this.option, required this.selected, required this.accent, required this.onTap});
   final _Option option;
   final bool selected;
+  final Color accent;
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
@@ -202,9 +290,9 @@ class _OptionRow extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
-        color: selected ? GasBrand.orange.withValues(alpha: 0.06) : Theme.of(context).colorScheme.surface,
+        color: selected ? accent.withValues(alpha: 0.06) : Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: selected ? GasBrand.orange : Theme.of(context).dividerColor.withValues(alpha: 0.4),
+        border: Border.all(color: selected ? accent : Theme.of(context).dividerColor.withValues(alpha: 0.4),
             width: selected ? 1.8 : 1),
       ),
       child: InkWell(
@@ -230,7 +318,7 @@ class _OptionRow extends StatelessWidget {
                 const SizedBox(height: 4),
                 Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(gasMoney(option.price),
-                      style: const TextStyle(color: GasBrand.orange, fontWeight: FontWeight.w900, fontSize: 17)),
+                      style: TextStyle(color: accent, fontWeight: FontWeight.w900, fontSize: 17)),
                   if (option.type == 'new' && p.depositCents > 0)
                     Padding(padding: const EdgeInsets.only(left: 6, bottom: 2),
                         child: Text('+ ${gasMoney(p.depositCents)} deposit',
@@ -242,7 +330,7 @@ class _OptionRow extends StatelessWidget {
               const Text('Out', style: TextStyle(color: Colors.red, fontSize: 12))
             else
               Icon(selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                  color: selected ? GasBrand.orange : Theme.of(context).hintColor),
+                  color: selected ? accent : Theme.of(context).hintColor),
           ]),
         ),
       ),
@@ -251,9 +339,10 @@ class _OptionRow extends StatelessWidget {
 }
 
 class _SummaryBar extends ConsumerWidget {
-  const _SummaryBar({required this.supplierId, required this.line, required this.origin, required this.qty, required this.onQty, required this.onContinue});
+  const _SummaryBar({required this.supplierId, required this.line, required this.accent, required this.origin, required this.qty, required this.onQty, required this.onContinue});
   final String supplierId;
   final GasCartLine line;
+  final Color accent;
   final ({double? lat, double? lng}) origin;
   final int qty;
   final void Function(int) onQty;
@@ -279,12 +368,12 @@ class _SummaryBar extends ConsumerWidget {
           _QtyBtn(icon: Icons.add_rounded, onTap: () => onQty(1)),
         ]),
         const SizedBox(height: 10),
-        _QuoteSummary(supplierId: supplierId, line: line, origin: origin),
+        _QuoteSummary(supplierId: supplierId, line: line, accent: accent, origin: origin),
         const SizedBox(height: 12),
         SizedBox(
           width: double.infinity, height: 52,
           child: FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: GasBrand.orange,
+            style: FilledButton.styleFrom(backgroundColor: accent,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
             onPressed: onContinue,
             icon: const Icon(Icons.local_shipping_rounded),
@@ -298,9 +387,10 @@ class _SummaryBar extends ConsumerWidget {
 
 /// Live price summary from the server quote (items/delivery/service/total).
 class _QuoteSummary extends ConsumerWidget {
-  const _QuoteSummary({required this.supplierId, required this.line, required this.origin});
+  const _QuoteSummary({required this.supplierId, required this.line, required this.accent, required this.origin});
   final String supplierId;
   final GasCartLine line;
+  final Color accent;
   final ({double? lat, double? lng}) origin;
 
   @override
@@ -323,7 +413,7 @@ class _QuoteSummary extends ConsumerWidget {
           _row(context, 'Delivery Fee', q == null ? '…' : gasMoney(c('delivery_cents'))),
           _row(context, 'Service Fee', q == null ? '…' : gasMoney(c('service_fee_cents'))),
           const Divider(height: 14),
-          _row(context, 'Total', q == null ? '…' : gasMoney(c('total_cents')), bold: true),
+          _row(context, 'Total', q == null ? '…' : gasMoney(c('total_cents')), bold: true, accent: accent),
           if (q != null && q['in_zone'] == false)
             const Padding(padding: EdgeInsets.only(top: 4),
                 child: Text('Address may be outside this supplier\'s delivery area.',
@@ -333,13 +423,13 @@ class _QuoteSummary extends ConsumerWidget {
     );
   }
 
-  Widget _row(BuildContext c, String a, String b, {bool bold = false}) => Padding(
+  Widget _row(BuildContext c, String a, String b, {bool bold = false, Color? accent}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           Text(a, style: TextStyle(fontWeight: bold ? FontWeight.w900 : FontWeight.w400,
               fontSize: bold ? 16 : 13, color: bold ? null : Theme.of(c).hintColor)),
           Text(b, style: TextStyle(fontWeight: bold ? FontWeight.w900 : FontWeight.w600,
-              fontSize: bold ? 17 : 13, color: bold ? GasBrand.orange : null)),
+              fontSize: bold ? 17 : 13, color: bold ? accent : null)),
         ]),
       );
 }

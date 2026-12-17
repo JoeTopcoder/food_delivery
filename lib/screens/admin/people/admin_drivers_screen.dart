@@ -213,120 +213,123 @@ class _DriverList extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          // Icon
-                          Container(
-                            width: 44,
-                            height: 44,
+                child: Theme(
+                  data: Theme.of(context)
+                      .copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    tilePadding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
+                    childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    leading: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: isApproved
+                                ? const Color(0xFF10B981).withValues(alpha: 0.12)
+                                : const Color(0xFFF59E0B)
+                                    .withValues(alpha: 0.12),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.directions_bike_rounded,
+                            color: isApproved
+                                ? const Color(0xFF10B981)
+                                : const Color(0xFFF59E0B),
+                            size: 22,
+                          ),
+                        ),
+                        Positioned(
+                          right: -1,
+                          bottom: -1,
+                          child: Container(
+                            width: 14,
+                            height: 14,
                             decoration: BoxDecoration(
-                              color: isApproved
-                                  ? const Color(
-                                      0xFF10B981,
-                                    ).withValues(alpha: 0.12)
-                                  : const Color(
-                                      0xFFF59E0B,
-                                    ).withValues(alpha: 0.12),
+                              color: driver.isOnline
+                                  ? const Color(0xFF22C55E)
+                                  : const Color(0xFF94A3B8),
                               shape: BoxShape.circle,
-                            ),
-                            child: Icon(
-                              Icons.directions_bike_rounded,
-                              color: isApproved
-                                  ? const Color(0xFF10B981)
-                                  : const Color(0xFFF59E0B),
-                              size: 22,
+                              border: Border.all(
+                                  color:
+                                      Theme.of(context).scaffoldBackgroundColor,
+                                  width: 2),
                             ),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // Driver name
-                                Text(
-                                  driver.fullName?.isNotEmpty == true
-                                      ? driver.fullName!
-                                      : 'Driver',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14,
-                                    color: Theme.of(context).colorScheme.onSurface,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                // Vehicle make/model line
-                                Text(
-                                  _vehicleLine(driver),
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: Theme.of(context).colorScheme.onSurface,
-                                  ),
-                                ),
-                                // Plate + color line
-                                Text(
-                                  _vehicleDetail(driver),
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                        ),
+                      ],
+                    ),
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            driver.fullName?.isNotEmpty == true
+                                ? driver.fullName!
+                                : 'Driver',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                              color: Theme.of(context).colorScheme.onSurface,
                             ),
                           ),
-                          _StatusBadge(isApproved: isApproved, status: driver.driverStatus),
-                          const SizedBox(width: 8),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.call_rounded,
-                              color: Color(0xFF10B981),
-                              size: 20,
-                            ),
-                            tooltip: 'Call driver',
-                            constraints: const BoxConstraints(),
-                            padding: const EdgeInsets.all(4),
-                            onPressed: () async {
-                              final phone = driver.phoneNumber?.isNotEmpty == true
-                                  ? driver.phoneNumber
-                                  : null;
-                              if (phone != null) {
-                                launchUrl(Uri(scheme: 'tel', path: phone));
-                                return;
-                              }
-                              try {
-                                final userData = await SupabaseConfig.client
-                                    .from('users')
-                                    .select('phone')
-                                    .eq('id', driver.userId)
-                                    .maybeSingle();
-                                final p = userData?['phone'] as String?;
-                                if (p != null && p.isNotEmpty) {
-                                  launchUrl(Uri(scheme: 'tel', path: p));
-                                } else if (context.mounted) {
-                                  AppSnackbar.warning(context, 'No phone number on file');
-                                }
-                              } catch (_) {
-                                if (context.mounted) {
-                                  AppSnackbar.error(context, 'Could not retrieve phone number');
-                                }
-                              }
-                            },
+                        ),
+                        const SizedBox(width: 6),
+                        _StatusBadge(
+                            isApproved: isApproved, status: driver.driverStatus),
+                      ],
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 3),
+                        Text(
+                          _vehicleLine(driver),
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: Theme.of(context).colorScheme.onSurface,
                           ),
-                        ],
-                      ),
-
-                      const SizedBox(height: 12),
-                      const Divider(height: 1, color: Color(0xFFF3F4F6)),
-                      const SizedBox(height: 10),
-
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _InfoChip(
+                              icon: driver.isOnline
+                                  ? Icons.circle
+                                  : Icons.circle_outlined,
+                              color: driver.isOnline
+                                  ? const Color(0xFF22C55E)
+                                  : const Color(0xFF94A3B8),
+                              label: driver.isOnline ? 'Online' : 'Offline',
+                            ),
+                            _InfoChip(
+                              icon: Icons.phone_outlined,
+                              label: driver.phoneNumber?.isNotEmpty == true
+                                  ? driver.phoneNumber!
+                                  : 'No phone',
+                            ),
+                            _InfoChip(
+                              icon: Icons.star_rounded,
+                              color: const Color(0xFFF59E0B),
+                              label: driver.rating?.toStringAsFixed(1) ?? '0.0',
+                            ),
+                            _InfoChip(
+                              icon: Icons.check_circle_rounded,
+                              color: const Color(0xFF10B981),
+                              label: '${driver.completedDeliveries ?? 0} trips',
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    children: [
                       // Stats row
                       Row(
                         children: [
@@ -443,6 +446,42 @@ class _DriverList extends StatelessWidget {
                       const SizedBox(height: 10),
                       SizedBox(
                         width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () => _showEditDriverDialog(context, driver),
+                          icon: const Icon(Icons.edit_rounded, size: 16),
+                          label: const Text('Edit Information'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryColor,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => Navigator.of(context).pushNamed(
+                            '/driver-contract',
+                            arguments: {'driver': driver, 'readOnly': true},
+                          ),
+                          icon: const Icon(Icons.description_rounded, size: 16),
+                          label: const Text('View Contract'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppTheme.primaryColor,
+                            side: BorderSide(color: AppTheme.primaryColor),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
                         child: OutlinedButton.icon(
                           onPressed: () => _showDriverDetails(context, driver),
                           icon: const Icon(
@@ -453,6 +492,35 @@ class _DriverList extends StatelessWidget {
                           style: OutlinedButton.styleFrom(
                             foregroundColor: const Color(0xFF6366F1),
                             side: const BorderSide(color: Color(0xFF6366F1)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (_) => _DriverDeliveriesSheet(
+                              driverId: driver.id,
+                              driverName: driver.fullName?.isNotEmpty == true
+                                  ? driver.fullName!
+                                  : 'Driver',
+                            ),
+                          ),
+                          icon: const Icon(Icons.local_shipping_rounded,
+                              size: 16),
+                          label: Text(
+                            'Deliveries (${driver.completedDeliveries ?? 0})',
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF10B981),
+                            side: const BorderSide(color: Color(0xFF10B981)),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(8),
                             ),
@@ -1107,6 +1175,777 @@ class _DriverList extends StatelessWidget {
         driverName: driver.fullName?.isNotEmpty == true
             ? driver.fullName!
             : (driver.vehicleNumber ?? 'Driver'),
+      ),
+    );
+  }
+
+  /// Edit a driver's core profile (name, phone, licence, vehicle details).
+  void _showEditDriverDialog(BuildContext context, Driver driver) {
+    final name = TextEditingController(text: driver.fullName ?? '');
+    final phone = TextEditingController(text: driver.phoneNumber ?? '');
+    final license = TextEditingController(text: driver.licenseNumber ?? '');
+    const vehicleTypes = ['bike', 'car', 'scooter', 'bicycle', 'motorcycle'];
+    String? selectedVehicleType =
+        vehicleTypes.contains((driver.vehicleType ?? '').toLowerCase())
+            ? (driver.vehicleType ?? '').toLowerCase()
+            : null;
+    final vehicleMake = TextEditingController(
+        text: driver.vehicleMake ?? driver.vehicleBrand ?? '');
+    final vehicleModel = TextEditingController(text: driver.vehicleModel ?? '');
+    final plate = TextEditingController(
+        text: driver.plateNumber ??
+            driver.licensePlate ??
+            driver.vehicleNumber ??
+            '');
+    final color = TextEditingController(text: driver.vehicleColor ?? '');
+
+    String? nz(String s) => s.trim().isEmpty ? null : s.trim();
+    Widget field(TextEditingController c, String label,
+        {TextInputType? kb}) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          controller: c,
+          keyboardType: kb,
+          decoration: InputDecoration(
+            labelText: label,
+            border:
+                OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          ),
+        ),
+      );
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: DraggableScrollableSheet(
+          initialChildSize: 0.85,
+          maxChildSize: 0.95,
+          minChildSize: 0.5,
+          expand: false,
+          builder: (c, scrollController) => Container(
+            decoration: BoxDecoration(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(20)),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  margin: const EdgeInsets.only(top: 12, bottom: 4),
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSurfaceVariant
+                        .withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.edit_rounded, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Edit ${driver.fullName?.isNotEmpty == true ? driver.fullName! : 'Driver'}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                    children: [
+                      field(name, 'Full name'),
+                      field(phone, 'Phone', kb: TextInputType.phone),
+                      field(license, 'License number'),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: StatefulBuilder(
+                          builder: (context, setLocal) =>
+                              DropdownButtonFormField<String>(
+                            initialValue: selectedVehicleType,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: 'Vehicle type',
+                              border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8)),
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 12),
+                            ),
+                            items: [
+                              for (final t in vehicleTypes)
+                                DropdownMenuItem(
+                                  value: t,
+                                  child: Text(
+                                      '${t[0].toUpperCase()}${t.substring(1)}'),
+                                ),
+                            ],
+                            onChanged: (v) =>
+                                setLocal(() => selectedVehicleType = v),
+                          ),
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          Expanded(child: field(vehicleMake, 'Make')),
+                          const SizedBox(width: 12),
+                          Expanded(child: field(vehicleModel, 'Model')),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          Expanded(child: field(plate, 'Plate number')),
+                          const SizedBox(width: 12),
+                          Expanded(child: field(color, 'Colour')),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryColor,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onPressed: () async {
+                            final n = name.text.trim();
+                            if (n.isEmpty) {
+                              AppSnackbar.error(context, 'Name cannot be empty');
+                              return;
+                            }
+                            final fields = <String, dynamic>{
+                              'full_name': n,
+                              'phone_number': nz(phone.text),
+                              'license_number': nz(license.text),
+                              'vehicle_type': selectedVehicleType,
+                              'vehicle_make': nz(vehicleMake.text),
+                              'vehicle_model': nz(vehicleModel.text),
+                              'plate_number': nz(plate.text),
+                              'vehicle_color': nz(color.text),
+                            };
+                            Navigator.of(ctx).pop();
+                            try {
+                              await ref
+                                  .read(adminServiceProvider)
+                                  .updateDriverInfo(driver.id, fields);
+                              ref.invalidate(allDriversAdminProvider);
+                              ref.invalidate(approvedDriversProvider);
+                              ref.invalidate(rejectedDriversProvider);
+                              if (context.mounted) {
+                                AppSnackbar.success(context, '"$n" updated');
+                              }
+                            } catch (err) {
+                              if (context.mounted) {
+                                AppSnackbar.error(context, friendlyError(err));
+                              }
+                            }
+                          },
+                          child: const Text('Save changes'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet listing a driver's completed deliveries (admin view).
+/// Shows the DRIVER's pay for each delivery (driver_total_pay), not the
+/// customer's delivery fee. Queries raw rows so it can read driver_total_pay,
+/// which isn't on the typed Order model.
+class _DriverDeliveriesSheet extends StatefulWidget {
+  final String driverId;
+  final String driverName;
+  const _DriverDeliveriesSheet({
+    required this.driverId,
+    required this.driverName,
+  });
+
+  @override
+  State<_DriverDeliveriesSheet> createState() => _DriverDeliveriesSheetState();
+}
+
+class _DriverDeliveriesSheetState extends State<_DriverDeliveriesSheet> {
+  late final Future<List<Map<String, dynamic>>> _future = _load();
+
+  Future<List<Map<String, dynamic>>> _load() async {
+    final rows = await SupabaseConfig.client
+        .from('orders')
+        .select(
+            'id, completed_at, driver_total_pay, driver_base_pay, driver_tip, total_amount')
+        .eq('driver_id', widget.driverId)
+        .eq('status', 'delivered')
+        .order('completed_at', ascending: false);
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final driverName = widget.driverName;
+    return DraggableScrollableSheet(
+      initialChildSize: 0.85,
+      maxChildSize: 0.95,
+      minChildSize: 0.5,
+      expand: false,
+      builder: (ctx, scrollController) => Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Column(
+          children: [
+            Container(
+              margin: const EdgeInsets.only(top: 12, bottom: 4),
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Theme.of(context)
+                    .colorScheme
+                    .onSurfaceVariant
+                    .withValues(alpha: 0.3),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.local_shipping_rounded, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '$driverName — Deliveries',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 16),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: FutureBuilder<List<Map<String, dynamic>>>(
+                future: _future,
+                builder: (context, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const AppLoadingIndicator(
+                        message: 'Loading deliveries…');
+                  }
+                  if (snap.hasError) {
+                    return AppErrorState(message: friendlyError(snap.error));
+                  }
+                  final orders = snap.data ?? [];
+                  if (orders.isEmpty) {
+                    return const AppEmptyState(
+                      icon: Icons.local_shipping_outlined,
+                      title: 'No completed deliveries yet',
+                    );
+                  }
+                  double totalPaid = 0;
+                  double totalTips = 0;
+                  for (final o in orders) {
+                    totalPaid += (o['driver_total_pay'] as num?)?.toDouble() ?? 0;
+                    totalTips += (o['driver_tip'] as num?)?.toDouble() ?? 0;
+                  }
+                  return Column(
+                    children: [
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.payments_rounded,
+                                color: Color(0xFF10B981), size: 18),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    '${orders.length} deliveries · earned ',
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                  Text(
+                                    '${AppConstants.currencySymbol}${totalPaid.toStringAsFixed(0)}',
+                                    style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: Color(0xFF059669)),
+                                  ),
+                                  Text(
+                                    '  ·  tips ${AppConstants.currencySymbol}${totalTips.toStringAsFixed(0)}',
+                                    style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF059669)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ListView.separated(
+                          controller: scrollController,
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                          itemCount: orders.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (context, i) {
+                            final o = orders[i];
+                            final id = (o['id'] as String?) ?? '';
+                            final driverPay =
+                                (o['driver_total_pay'] as num?)?.toDouble() ?? 0;
+                            final tip =
+                                (o['driver_tip'] as num?)?.toDouble() ?? 0;
+                            final whenStr = o['completed_at'] as String?;
+                            final when = whenStr == null
+                                ? null
+                                : DateTime.tryParse(whenStr)?.toLocal();
+                            final dateStr = when == null
+                                ? ''
+                                : '${when.day}/${when.month}/${when.year}';
+                            final shortId = id.length >= 8
+                                ? id.substring(0, 8).toUpperCase()
+                                : id.toUpperCase();
+                            return Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: id.isEmpty
+                                    ? null
+                                    : () => showModalBottomSheet(
+                                          context: context,
+                                          isScrollControlled: true,
+                                          backgroundColor: Colors.transparent,
+                                          builder: (_) => _DeliveryDetailSheet(
+                                            orderId: id,
+                                            driverName: driverName,
+                                          ),
+                                        ),
+                                child: Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context).cardColor,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: Theme.of(context).dividerColor),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF10B981)
+                                              .withValues(alpha: 0.12),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(Icons.check_rounded,
+                                            color: Color(0xFF10B981), size: 20),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text('Order #$shortId',
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 13.5)),
+                                            if (dateStr.isNotEmpty)
+                                              Text(dateStr,
+                                                  style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .onSurfaceVariant)),
+                                            const SizedBox(height: 4),
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(Icons.volunteer_activism_rounded,
+                                                    size: 12,
+                                                    color: tip > 0
+                                                        ? const Color(0xFF059669)
+                                                        : Theme.of(context)
+                                                            .colorScheme
+                                                            .onSurfaceVariant),
+                                                const SizedBox(width: 4),
+                                                Text(
+                                                  tip > 0
+                                                      ? 'Tip ${AppConstants.currencySymbol}${tip.toStringAsFixed(0)}'
+                                                      : 'No tip',
+                                                  style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      fontWeight: tip > 0
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w400,
+                                                      color: tip > 0
+                                                          ? const Color(0xFF059669)
+                                                          : Theme.of(context)
+                                                              .colorScheme
+                                                              .onSurfaceVariant),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            '${AppConstants.currencySymbol}${driverPay.toStringAsFixed(0)}',
+                                            style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 14,
+                                                color: Color(0xFF059669)),
+                                          ),
+                                          Text(
+                                            'driver pay',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurfaceVariant),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Icon(Icons.chevron_right_rounded,
+                                          size: 18,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DeliveryDetailSheet extends StatefulWidget {
+  final String orderId;
+  final String driverName;
+  const _DeliveryDetailSheet({
+    required this.orderId,
+    required this.driverName,
+  });
+
+  @override
+  State<_DeliveryDetailSheet> createState() => _DeliveryDetailSheetState();
+}
+
+class _DeliveryDetailSheetState extends State<_DeliveryDetailSheet> {
+  late final Future<Map<String, dynamic>> _future = _load();
+
+  Future<Map<String, dynamic>> _load() async {
+    final order = await SupabaseConfig.client
+        .from('orders')
+        .select(
+            'id, status, payment_status, payment_method, created_at, completed_at, '
+            'delivery_address, special_instructions, subtotal, delivery_fee, '
+            'discount, total_amount, driver_base_pay, driver_distance_pay, '
+            'driver_time_pay, driver_boost_pay, driver_wait_pay, '
+            'driver_surge_multiplier, driver_tip, driver_total_pay, '
+            'restaurants(name), users!orders_user_id_fkey(name)')
+        .eq('id', widget.orderId)
+        .single();
+    final items = await SupabaseConfig.client
+        .from('order_items')
+        .select('item_name, quantity, price, special_instructions')
+        .eq('order_id', widget.orderId);
+    final map = Map<String, dynamic>.from(order as Map);
+    map['_items'] = List<Map<String, dynamic>>.from(items as List);
+    return map;
+  }
+
+  String _money(num? v) =>
+      '${AppConstants.currencySymbol}${(v?.toDouble() ?? 0).toStringAsFixed(0)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final onSurfaceVariant = Theme.of(context).colorScheme.onSurfaceVariant;
+    return DraggableScrollableSheet(
+      initialChildSize: 0.85,
+      maxChildSize: 0.95,
+      minChildSize: 0.5,
+      expand: false,
+      builder: (ctx, scrollController) => Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Column(
+          children: [
+            Container(
+              margin: const EdgeInsets.only(top: 12, bottom: 8),
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: onSurfaceVariant.withValues(alpha: 0.3),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Expanded(
+              child: FutureBuilder<Map<String, dynamic>>(
+                future: _future,
+                builder: (context, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const AppLoadingIndicator(message: 'Loading…');
+                  }
+                  if (snap.hasError) {
+                    return AppErrorState(message: friendlyError(snap.error));
+                  }
+                  final o = snap.data!;
+                  final id = (o['id'] as String?) ?? '';
+                  final shortId = id.length >= 8
+                      ? id.substring(0, 8).toUpperCase()
+                      : id.toUpperCase();
+                  final restaurant =
+                      (o['restaurants'] as Map?)?['name'] as String?;
+                  final customer = (o['users'] as Map?)?['name'] as String?;
+                  final items =
+                      (o['_items'] as List).cast<Map<String, dynamic>>();
+                  final completed = o['completed_at'] as String?;
+                  final when = completed == null
+                      ? null
+                      : DateTime.tryParse(completed)?.toLocal();
+                  final whenStr = when == null
+                      ? '—'
+                      : '${when.day}/${when.month}/${when.year} '
+                          '${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}';
+
+                  num driverComponent(String k) => (o[k] as num?) ?? 0;
+                  final payRows = <List<dynamic>>[
+                    ['Base pay', driverComponent('driver_base_pay')],
+                    ['Distance pay', driverComponent('driver_distance_pay')],
+                    ['Time pay', driverComponent('driver_time_pay')],
+                    ['Boost / surge', driverComponent('driver_boost_pay')],
+                    ['Wait pay', driverComponent('driver_wait_pay')],
+                    ['Tip', driverComponent('driver_tip')],
+                  ].where((r) => (r[1] as num) != 0).toList();
+
+                  return ListView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+                    children: [
+                      Text('Order #$shortId',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 18)),
+                      const SizedBox(height: 2),
+                      Text('Delivered $whenStr',
+                          style:
+                              TextStyle(fontSize: 12.5, color: onSurfaceVariant)),
+                      const SizedBox(height: 16),
+
+                      // Driver pay — the headline for this screen
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                              color: const Color(0xFF10B981)
+                                  .withValues(alpha: 0.3)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.payments_rounded,
+                                    color: Color(0xFF059669), size: 18),
+                                const SizedBox(width: 8),
+                                Text('${widget.driverName} earned',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 13)),
+                                const Spacer(),
+                                Text(_money(o['driver_total_pay'] as num?),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 18,
+                                        color: Color(0xFF059669))),
+                              ],
+                            ),
+                            if (payRows.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              ...payRows.map((r) => Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 2),
+                                    child: Row(
+                                      children: [
+                                        Text(r[0] as String,
+                                            style: TextStyle(
+                                                fontSize: 12.5,
+                                                color: onSurfaceVariant)),
+                                        const Spacer(),
+                                        Text(_money(r[1] as num),
+                                            style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600)),
+                                      ],
+                                    ),
+                                  )),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+
+                      _detailRow('Restaurant', restaurant ?? '—'),
+                      _detailRow('Customer', customer ?? '—'),
+                      _detailRow('Delivery address',
+                          (o['delivery_address'] as String?) ?? '—'),
+                      _detailRow('Payment',
+                          (o['payment_method'] as String?) ?? '—'),
+                      if ((o['special_instructions'] as String?)
+                              ?.trim()
+                              .isNotEmpty ??
+                          false)
+                        _detailRow('Instructions',
+                            o['special_instructions'] as String),
+                      const SizedBox(height: 18),
+
+                      Text('Items (${items.length})',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 14)),
+                      const SizedBox(height: 8),
+                      ...items.map((it) {
+                        final qty = (it['quantity'] as num?)?.toInt() ?? 1;
+                        final name = (it['item_name'] as String?) ?? 'Item';
+                        final price = (it['price'] as num?)?.toDouble() ?? 0;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            children: [
+                              Text('$qty×',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 13)),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                  child: Text(name,
+                                      style: const TextStyle(fontSize: 13))),
+                              Text(_money(price * qty),
+                                  style: const TextStyle(fontSize: 13)),
+                            ],
+                          ),
+                        );
+                      }),
+                      const Divider(height: 24),
+
+                      _totalRow('Subtotal', o['subtotal'] as num?,
+                          onSurfaceVariant),
+                      _totalRow('Delivery fee (customer)',
+                          o['delivery_fee'] as num?, onSurfaceVariant),
+                      if (((o['discount'] as num?) ?? 0) != 0)
+                        _totalRow(
+                            'Discount', o['discount'] as num?, onSurfaceVariant),
+                      const SizedBox(height: 4),
+                      _totalRow('Order total', o['total_amount'] as num?,
+                          onSurfaceVariant,
+                          bold: true),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _detailRow(String label, String value) {
+    final onSurfaceVariant = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 130,
+            child: Text(label,
+                style: TextStyle(fontSize: 12.5, color: onSurfaceVariant)),
+          ),
+          Expanded(
+            child: Text(value,
+                style: const TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _totalRow(String label, num? value, Color muted, {bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Text(label,
+              style: TextStyle(
+                  fontSize: bold ? 14 : 12.5,
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w400,
+                  color: bold ? null : muted)),
+          const Spacer(),
+          Text(_money(value),
+              style: TextStyle(
+                  fontSize: bold ? 14 : 12.5,
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600)),
+        ],
       ),
     );
   }
@@ -2145,15 +2984,6 @@ String _vehicleLine(Driver driver) {
   if (make != null && make.isNotEmpty) parts.add(make);
   if (model != null && model.isNotEmpty) parts.add(model);
   return parts.isEmpty ? 'Unknown vehicle' : parts.join(' · ');
-}
-
-String _vehicleDetail(Driver driver) {
-  final parts = <String>[];
-  final plate = driver.plateNumber ?? driver.licensePlate ?? driver.vehicleNumber;
-  if (plate != null && plate.isNotEmpty) parts.add('Plate: $plate');
-  final color = driver.vehicleColor;
-  if (color != null && color.isNotEmpty) parts.add(color);
-  return parts.join(' · ');
 }
 
 class _InfoChip extends StatelessWidget {

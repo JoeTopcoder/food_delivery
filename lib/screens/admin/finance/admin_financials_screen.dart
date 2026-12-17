@@ -74,6 +74,17 @@ class AdminFinancialsScreen extends ConsumerWidget {
                 (data['wallet_liability_outstanding'] ?? 0).toDouble();
             final walletCashback = (data['wallet_cashback_issued'] ?? 0).toDouble();
 
+            // Cooking Gas vertical (folded into the headline totals above;
+            // shown broken out here so admins can see supplier payouts).
+            final gasOrderCount = data['gas_order_count'] ?? 0;
+            final gasTotalSales = (data['gas_total_sales'] ?? 0).toDouble();
+            final gasPlatformRevenue =
+                (data['gas_platform_revenue'] ?? 0).toDouble();
+            final gasSupplierPayout =
+                (data['gas_supplier_payout'] ?? 0).toDouble();
+            final gasDepositsLiability =
+                (data['gas_deposits_liability'] ?? 0).toDouble();
+
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -298,6 +309,80 @@ class AdminFinancialsScreen extends ConsumerWidget {
                       'True profit — driver expenses recognised when earned (accrual)',
                   subValue: null,
                 ),
+
+                const SizedBox(height: 24),
+
+                // ── Cooking Gas breakdown ──
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.local_gas_station_rounded,
+                      size: 18,
+                      color: Color(0xFFEF4444),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Cooking Gas',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '$gasOrderCount orders',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF6B7280),
+                      ),
+                    ),
+                  ],
+                ),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(4, 4, 4, 10),
+                  child: Text(
+                    'Included in the totals above. Broken out here so you can see '
+                    'what the platform keeps versus what is owed to gas suppliers.',
+                    style: TextStyle(fontSize: 11.5, color: Color(0xFF6B7280)),
+                  ),
+                ),
+                _FinancialCard(
+                  title: 'Gas Sales',
+                  icon: Icons.local_gas_station_rounded,
+                  color: const Color(0xFFEF4444),
+                  mainValue: gasTotalSales,
+                  subLabel: 'Total gas sales (items + delivery + service)',
+                  subValue: null,
+                ),
+                const SizedBox(height: 12),
+                _FinancialCard(
+                  title: 'Gas Platform Revenue',
+                  icon: Icons.trending_up_rounded,
+                  color: const Color(0xFF10B981),
+                  mainValue: gasPlatformRevenue,
+                  subLabel: 'Platform earnings from gas (commission + fees)',
+                  subValue: null,
+                ),
+                const SizedBox(height: 12),
+                _FinancialCard(
+                  title: 'Gas Supplier Payouts Due',
+                  icon: Icons.propane_tank_rounded,
+                  color: const Color(0xFFF59E0B),
+                  mainValue: gasSupplierPayout,
+                  subLabel: 'Owed to gas suppliers (merchandise cost)',
+                  subValue: null,
+                ),
+                if (gasDepositsLiability > 0) ...[
+                  const SizedBox(height: 12),
+                  _FinancialCard(
+                    title: 'Gas Cylinder Deposits',
+                    icon: Icons.savings_rounded,
+                    color: const Color(0xFF7C3AED),
+                    mainValue: gasDepositsLiability,
+                    subLabel: 'Refundable deposits held (liability)',
+                    subValue: null,
+                  ),
+                ],
 
                 const SizedBox(height: 24),
 

@@ -71,13 +71,27 @@ class _GasReviewScreenState extends ConsumerState<GasReviewScreen> {
   }
 
   String _friendly(String raw) {
-    if (raw.contains('outside the supplier delivery area')) return 'Your address is outside this supplier\'s coverage area.';
-    if (raw.contains('insufficient stock')) return 'That cylinder just went out of stock.';
-    if (raw.contains('insufficient wallet')) return 'Not enough wallet balance — choose another method or top up.';
-    if (raw.contains('FunctionException') || raw.contains('404') || raw.contains('not configured') || raw.contains('Failed to send')) {
-      return 'Card payment isn\'t available yet — please use Wallet or Cash on Delivery.';
+    final r = raw.toLowerCase();
+    // Ordering / stock / wallet
+    if (r.contains('outside the supplier delivery area')) return 'Your address is outside this supplier\'s coverage area.';
+    if (r.contains('insufficient stock') || r.contains('out of stock')) return 'That cylinder just went out of stock.';
+    if (r.contains('insufficient wallet')) return 'Not enough wallet balance — choose another method or top up.';
+    // Card (Stripe) declines
+    if (r.contains('insufficient funds')) return 'Your card has insufficient funds. Try another card, or pay with Wallet or Cash.';
+    if (r.contains('expired')) return 'That card has expired. Use a different card, or pay with Wallet or Cash.';
+    if (r.contains('cvc') || r.contains('security code')) return 'The card\'s security code (CVC) is incorrect. Check it and try again.';
+    if (r.contains('declined') || r.contains('card_declined') || r.contains('do not honor')) return 'Your card was declined. Try another card, or pay with Wallet or Cash.';
+    if (r.contains('select a verified card')) return 'Select a verified card, or choose Wallet / Cash.';
+    if (r.contains('not configured') || r.contains('payment provider')) return 'Card payments are temporarily unavailable — please use Wallet or Cash on Delivery.';
+    // Network / transport
+    if (r.contains('functionexception') || r.contains('failed to send') || r.contains('socketexception') || r.contains('clientexception') || r.contains('timeout')) {
+      return 'Couldn\'t reach the payment service. Check your connection and try again.';
     }
-    return raw.replaceAll('PostgrestException', '').replaceAll('Exception:', '').trim();
+    return raw
+        .replaceAll('PostgrestException', '')
+        .replaceAll('FunctionException:', '')
+        .replaceAll('Exception:', '')
+        .trim();
   }
 
   @override

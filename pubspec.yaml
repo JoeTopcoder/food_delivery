@@ -164,6 +164,11 @@ dependency_overrides:
   shared_preferences_android: 2.4.26
   # webview_flutter_android 4.13.0 removed KGP application.
   webview_flutter_android: 4.13.0
+  # path_provider_android 2.3.x switched to a JNI impl needing libdartjni.so,
+  # which only builds for armeabi-v7a here — so it fails to load on arm64 devices
+  # and breaks every path_provider/SharedPreferences call. 2.2.17 is the last
+  # pre-JNI release.
+  path_provider_android: 2.2.17
   # ── Remaining KGP warnings (plugin authors must fix — no compatible upgrade exists) ──
   # flutter_callkit_incoming: stuck at 3.0.0 — 3.1.1 has InAppCallManager crash on Android
   # speech_to_text: stuck at 7.3.0 — 7.4.0 has Kotlin K2 compile failure

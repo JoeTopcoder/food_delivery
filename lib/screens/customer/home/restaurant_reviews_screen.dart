@@ -151,7 +151,8 @@ class _ReviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rating = (review['rating'] as num?)?.toDouble() ?? 0;
-    final reviewText = review['review'] as String?;
+    final reviewText =
+        (review['review_text'] as String?) ?? (review['review'] as String?);
     final userName = review['users']?['name'] ?? 'Customer';
     final createdAt = review['created_at'] as String?;
     final responseText = review['response_text'] as String?;

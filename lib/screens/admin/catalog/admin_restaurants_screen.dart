@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../utils/app_theme.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../../models/catalog/restaurant_model.dart';
 import '../../../providers/admin/admin_provider.dart';
 import '../../../utils/friendly_error.dart';
@@ -180,105 +179,104 @@ class _RestaurantList extends StatelessWidget {
                     ),
                   ],
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          // Icon
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              color: isVerified
-                                  ? const Color(
-                                      0xFFFF6B35,
-                                    ).withValues(alpha: 0.12)
-                                  : const Color(
-                                      0xFFF59E0B,
-                                    ).withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              Icons.store_rounded,
-                              color: isVerified
-                                  ? AppTheme.primaryColor
-                                  : const Color(0xFFF59E0B),
-                              size: 22,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  restaurant.name,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 14,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurface,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(
-                                  restaurant.cuisineType ?? 'Cuisine N/A',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          _VerifiedBadge(isVerified: isVerified),
-                        ],
+                child: Theme(
+                  data: Theme.of(context)
+                      .copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    tilePadding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
+                    childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                    leading: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: isVerified
+                            ? const Color(0xFFFF6B35).withValues(alpha: 0.12)
+                            : const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-
-                      const SizedBox(height: 12),
-                      Divider(height: 1, color: Theme.of(context).dividerColor),
-                      const SizedBox(height: 10),
-
-                      // Details
-                      _DetailRow(
-                        icon: Icons.location_on_outlined,
-                        text: restaurant.address ?? 'Address N/A',
+                      child: Icon(
+                        Icons.store_rounded,
+                        color: isVerified
+                            ? AppTheme.primaryColor
+                            : const Color(0xFFF59E0B),
+                        size: 22,
                       ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _DetailRow(
+                    ),
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            restaurant.name,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                              color: Theme.of(context).colorScheme.onSurface,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _VerifiedBadge(isVerified: isVerified),
+                      ],
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 4),
+                        _DetailRow(
+                          icon: Icons.location_on_outlined,
+                          text: restaurant.address ?? 'Address N/A',
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            _MiniInfo(
                               icon: Icons.phone_outlined,
-                              text: restaurant.phone ?? 'Phone N/A',
+                              text: restaurant.phone ?? 'No phone',
                             ),
-                          ),
-                          if (restaurant.phone != null &&
-                              restaurant.phone!.isNotEmpty)
-                            IconButton(
-                              icon: const Icon(
-                                Icons.call_rounded,
-                                color: Color(0xFF10B981),
-                                size: 20,
-                              ),
-                              tooltip: 'Call ${restaurant.name}',
-                              onPressed: () => launchUrl(
-                                Uri(scheme: 'tel', path: restaurant.phone!),
-                              ),
-                              constraints: const BoxConstraints(),
-                              padding: const EdgeInsets.all(4),
+                            _MiniInfo(
+                              icon: Icons.star_rounded,
+                              color: const Color(0xFFF59E0B),
+                              text:
+                                  restaurant.rating?.toStringAsFixed(1) ?? '0.0',
                             ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-
+                            _MiniInfo(
+                              icon: Icons.schedule_rounded,
+                              text:
+                                  '${restaurant.estimatedDeliveryTime ?? 30}m',
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: isOpen
+                                    ? Colors.green.withValues(alpha: 0.1)
+                                    : Colors.grey.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                isOpen ? 'Open' : 'Closed',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: isOpen
+                                      ? Colors.green[700]
+                                      : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    children: [
                       // Stats row
                       Row(
                         children: [
@@ -493,6 +491,24 @@ class _RestaurantList extends StatelessWidget {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: () =>
+                              _showEditInfoDialog(context, restaurant),
+                          icon: const Icon(Icons.edit_rounded, size: 16),
+                          label: const Text('Edit Information'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppTheme.primaryColor,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 8),
                       SizedBox(
@@ -1633,6 +1649,210 @@ class _RestaurantList extends StatelessWidget {
       ),
     );
   }
+
+  /// Full edit form for the restaurant's core profile fields. Admin-only; writes
+  /// through AdminService.updateRestaurantInfo. Commission / service fee / email
+  /// / payment method keep their own dedicated dialogs.
+  void _showEditInfoDialog(BuildContext context, Restaurant restaurant) {
+    final name = TextEditingController(text: restaurant.name);
+    final cuisine = TextEditingController(text: restaurant.cuisineType ?? '');
+    final phone = TextEditingController(text: restaurant.phone ?? '');
+    final address = TextEditingController(text: restaurant.address ?? '');
+    final description =
+        TextEditingController(text: restaurant.description ?? '');
+    final deliveryFee = TextEditingController(
+        text: restaurant.deliveryFee?.toStringAsFixed(0) ?? '');
+    final eta = TextEditingController(
+        text: restaurant.estimatedDeliveryTime?.toString() ?? '');
+    final opening = TextEditingController(text: restaurant.openingTime ?? '');
+    final closing = TextEditingController(text: restaurant.closingTime ?? '');
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.of(ctx).viewInsets.bottom,
+          ),
+          child: DraggableScrollableSheet(
+            initialChildSize: 0.85,
+            maxChildSize: 0.95,
+            minChildSize: 0.5,
+            expand: false,
+            builder: (c, scrollController) => Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Column(
+                children: [
+                  Container(
+                    margin: const EdgeInsets.only(top: 12, bottom: 4),
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onSurfaceVariant
+                          .withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.edit_rounded, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Edit ${restaurant.name}',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 16),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      controller: scrollController,
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                      children: [
+                        _field(name, 'Name'),
+                        _field(cuisine, 'Cuisine type'),
+                        _field(phone, 'Phone',
+                            keyboard: TextInputType.phone),
+                        _field(address, 'Address'),
+                        _field(description, 'Description', maxLines: 3),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _field(deliveryFee,
+                                  'Delivery fee (${AppConstants.currencySymbol})',
+                                  keyboard: TextInputType.number),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _field(eta, 'ETA (min)',
+                                  keyboard: TextInputType.number),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _field(opening, 'Opening (e.g. 09:00)'),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _field(closing, 'Closing (e.g. 20:00)'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primaryColor,
+                              foregroundColor: Colors.white,
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10)),
+                            ),
+                            onPressed: () async {
+                              final n = name.text.trim();
+                              if (n.isEmpty) {
+                                AppSnackbar.error(
+                                    context, 'Name cannot be empty');
+                                return;
+                              }
+                              final fields = <String, dynamic>{
+                                'name': n,
+                                'cuisine_type': _nullIfEmpty(cuisine.text),
+                                'phone': _nullIfEmpty(phone.text),
+                                'address': _nullIfEmpty(address.text),
+                                'description': _nullIfEmpty(description.text),
+                                'opening_time': _nullIfEmpty(opening.text),
+                                'closing_time': _nullIfEmpty(closing.text),
+                              };
+                              final df = double.tryParse(deliveryFee.text.trim());
+                              if (deliveryFee.text.trim().isNotEmpty &&
+                                  df != null) {
+                                fields['delivery_fee'] = df;
+                              }
+                              final e = int.tryParse(eta.text.trim());
+                              if (eta.text.trim().isNotEmpty && e != null) {
+                                fields['estimated_delivery_time'] = e;
+                              }
+                              Navigator.of(ctx).pop();
+                              try {
+                                await ref
+                                    .read(adminServiceProvider)
+                                    .updateRestaurantInfo(restaurant.id, fields);
+                                ref.invalidate(allRestaurantsAdminProvider);
+                                ref.invalidate(pendingRestaurantsProvider);
+                                ref.invalidate(rejectedRestaurantsProvider);
+                                if (context.mounted) {
+                                  AppSnackbar.success(context,
+                                      '"$n" updated');
+                                }
+                              } catch (err) {
+                                if (context.mounted) {
+                                  AppSnackbar.error(
+                                      context, friendlyError(err));
+                                }
+                              }
+                            },
+                            child: const Text('Save changes'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _field(
+    TextEditingController controller,
+    String label, {
+    TextInputType? keyboard,
+    int maxLines = 1,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboard,
+        maxLines: maxLines,
+        decoration: InputDecoration(
+          labelText: label,
+          border:
+              OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        ),
+      ),
+    );
+  }
+
+  String? _nullIfEmpty(String s) {
+    final t = s.trim();
+    return t.isEmpty ? null : t;
+  }
 }
 
 class _VerifiedBadge extends StatelessWidget {
@@ -1696,6 +1916,31 @@ class _DetailRow extends StatelessWidget {
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MiniInfo extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  final Color? color;
+  const _MiniInfo({required this.icon, required this.text, this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: color ?? const Color(0xFF9CA3AF)),
+        const SizedBox(width: 4),
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: 12,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
       ],

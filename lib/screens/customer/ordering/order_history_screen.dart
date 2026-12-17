@@ -20,6 +20,8 @@ import 'package:food_driver/config/app_constants.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../utils/context_extensions.dart';
 import '../../../widgets/common/ai_fab.dart';
+import '../../../modules/gas/providers/gas_providers.dart';
+import '../../../modules/gas/models/gas_models.dart';
 
 class OrderHistoryScreen extends ConsumerWidget {
   const OrderHistoryScreen({super.key});
@@ -35,6 +37,9 @@ class OrderHistoryScreen extends ConsumerWidget {
     final ordersAsync = ref.watch(userOrdersProvider(userId));
     // Multi-restaurant master orders (new table)
     final masterOrdersAsync = ref.watch(customerMasterOrdersProvider(userId));
+
+    // Cooking gas orders (separate module/table) — non-fatal if it fails.
+    final gasOrdersAsync = ref.watch(myGasOrdersProvider);
 
     // Real-time subscriptions
     ref.watch(customerOrderRealtimeProvider(userId));
@@ -75,6 +80,7 @@ class OrderHistoryScreen extends ConsumerWidget {
               context,
               singleOrders: ordersAsync.valueOrNull ?? [],
               masterOrders: masterOrdersAsync.valueOrNull ?? [],
+              gasOrders: gasOrdersAsync.valueOrNull ?? [],
               userId: userId,
               ref: ref,
             ),
@@ -85,11 +91,20 @@ class OrderHistoryScreen extends ConsumerWidget {
     BuildContext context, {
     required List<Order> singleOrders,
     required List<MasterOrder> masterOrders,
+    required List<GasOrder> gasOrders,
     required String userId,
     required WidgetRef ref,
   }) {
     // Unified timeline entry
     final entries = <_HistoryEntry>[];
+
+    // Cooking gas orders (separate module); placedAt may be null → sort last.
+    for (final g in gasOrders) {
+      entries.add(_HistoryEntry(
+        orderedAt: g.placedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+        gas: g,
+      ));
+    }
 
     // Collect master order IDs so we can skip their sub-orders below
     final masterOrderIds = masterOrders.map((m) => m.id).toSet();
@@ -130,9 +145,11 @@ class OrderHistoryScreen extends ConsumerWidget {
       itemBuilder: (_, i) {
         final e = entries[i];
         return RepaintBoundary(
-          child: e.master != null
-              ? _MasterOrderCard(masterOrder: e.master!, userId: userId)
-              : _OrderCard(order: e.single!),
+          child: e.gas != null
+              ? _GasOrderCard(order: e.gas!)
+              : e.master != null
+                  ? _MasterOrderCard(masterOrder: e.master!, userId: userId)
+                  : _OrderCard(order: e.single!),
         );
       },
     );
@@ -145,7 +162,108 @@ class _HistoryEntry {
   final DateTime orderedAt;
   final Order? single;
   final MasterOrder? master;
-  const _HistoryEntry({required this.orderedAt, this.single, this.master});
+  final GasOrder? gas;
+  const _HistoryEntry({required this.orderedAt, this.single, this.master, this.gas});
+}
+
+// ─── Gas Order Card (cooking gas module) ──────────────────────────────────────
+
+class _GasOrderCard extends StatelessWidget {
+  final GasOrder order;
+  const _GasOrderCard({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final paid = order.paymentStatus == 'paid';
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(Icons.propane_tank_rounded,
+                      color: AppTheme.primaryColor, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Cooking Gas',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                      Text(
+                        '#${order.id.length >= 8 ? order.id.substring(0, 8) : order.id}',
+                        style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(gasMoney(order.totalCents),
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(order.statusLabel,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ).copyWith(color: AppTheme.primaryColor)),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  paid ? 'Paid' : order.paymentStatus,
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: paid ? Colors.green.shade700 : Colors.orange.shade800),
+                ),
+                const Spacer(),
+                if (order.placedAt != null)
+                  Text(
+                    EstDateTime.format(toJamaicaOf(order.placedAt), 'MMM d, h:mm a'),
+                    style: TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                  ),
+              ],
+            ),
+            if ((order.deliveryAddress ?? '').isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.location_on_outlined, size: 15, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(order.deliveryAddress!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant)),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ─── Master Order Card (multi-restaurant) ─────────────────────────────────────

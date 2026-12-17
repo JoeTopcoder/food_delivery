@@ -68,8 +68,12 @@ Deno.serve(async (req: Request) => {
     if (!order) return json({ error: "Order not found." }, 404);
     if (order.customer_id !== uid) return json({ error: "Not your order." }, 403);
     if (order.payment_status === "paid") return json({ ok: true, already_paid: true });
-    if (order.status !== "awaiting_payment") {
-      return json({ error: `Order is not awaiting payment (status ${order.status}).` }, 409);
+    // Upfront flow: the order is paid right after placement while it is still
+    // 'pending_supplier'. Only block payment on a terminal / resolved order.
+    const TERMINAL = ["cancelled", "rejected", "refunded", "refund_pending",
+                      "delivered", "exchange_completed", "completed", "failed_delivery"];
+    if (TERMINAL.includes(order.status as string)) {
+      return json({ error: `Order is ${order.status} — it can no longer be paid.` }, 409);
     }
 
     // ── Wallet: run the audited RPC AS THE USER ──────────────────────────────
