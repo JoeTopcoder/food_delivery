@@ -222,6 +222,10 @@ class _MultiRestaurantCheckoutScreenState
                   'menu_item_id': ci.menuItem.id,
                   'quantity': ci.quantity,
                   'side_ids': ci.selectedSides.map((s) => s.id).toList(),
+                  'choice_ids': ci.selectedOptions.values
+                      .expand((choices) => choices)
+                      .map((o) => o.id)
+                      .toList(),
                   'notes': ci.notes,
                 },
               )

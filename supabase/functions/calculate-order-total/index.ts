@@ -62,7 +62,7 @@ Deno.serve(async (request) => {
   }
 
   const restaurantId = body.restaurant_id as string;
-  const items = body.items as Array<{ menu_item_id: string; quantity: number; side_ids?: string[] }>;
+  const items = body.items as Array<{ menu_item_id: string; quantity: number; side_ids?: string[]; choice_ids?: string[] }>;
   const promoCode = (body.promo_code as string | undefined)?.toUpperCase();
   const redeemPoints = (body.redeem_points as number | undefined) ?? 0;
   const userId = body.user_id as string;
@@ -170,7 +170,7 @@ Deno.serve(async (request) => {
       const price = discPct > 0 ? basePrice - (basePrice * discPct / 100) : basePrice;
       let sideTotal = 0;
 
-      // Verify sides if provided
+      // Verify sides if provided (legacy menu_item_sides)
       if (item.side_ids && item.side_ids.length > 0) {
         const { data: sides } = await admin
           .from("menu_item_sides")
@@ -179,6 +179,22 @@ Deno.serve(async (request) => {
         if (sides) {
           for (const s of sides) {
             sideTotal += (s as Record<string, unknown>).price as number;
+          }
+        }
+      }
+
+      // Verify option choices (the real add-on mechanism: menu_option_choices,
+      // e.g. "Add Extra" → Fish/Soda). These were previously never priced by the
+      // server, so paid add-ons silently fell off the customer's bill. Price them
+      // server-side from the DB to prevent tampering, same as sides.
+      if (item.choice_ids && item.choice_ids.length > 0) {
+        const { data: choices } = await admin
+          .from("menu_option_choices")
+          .select("id, name, price")
+          .in("id", item.choice_ids);
+        if (choices) {
+          for (const c of choices) {
+            sideTotal += Number((c as Record<string, unknown>).price) || 0;
           }
         }
       }

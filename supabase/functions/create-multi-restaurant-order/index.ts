@@ -110,6 +110,7 @@ interface IncomingItem {
   menu_item_id: string;
   quantity: number;
   side_ids?: string[];
+  choice_ids?: string[];
   notes?: string;
 }
 
@@ -254,6 +255,19 @@ Deno.serve(async (req: Request) => {
     (sides ?? []).forEach((s: any) => sideMap.set(s.id, s));
   }
 
+  // Option choices (the real add-on mechanism: menu_option_choices, e.g.
+  // "Add Extra" → Fish/Soda). Priced server-side and recorded as sides so the
+  // add-ons actually land on the customer's bill.
+  const allChoiceIds = restaurant_orders.flatMap((o) => o.items.flatMap((i) => i.choice_ids ?? []));
+  const choiceMap    = new Map<string, { id: string; name: string; price: number }>();
+  if (allChoiceIds.length > 0) {
+    const { data: choices } = await admin
+      .from("menu_option_choices")
+      .select("id, name, price")
+      .in("id", allChoiceIds);
+    (choices ?? []).forEach((c: any) => choiceMap.set(c.id, c));
+  }
+
   // ── Per-restaurant calculations ───────────────────────────────────────────
   let totalSubtotal    = 0;
   let totalDeliveryFee = 0;
@@ -314,6 +328,12 @@ Deno.serve(async (req: Request) => {
         const s = sideMap.get(sid);
         return s ? { side_name: s.name, side_price: s.price } : null;
       }).filter(Boolean) as Array<{ side_name: string; side_price: number }>;
+      // Fold selected option choices into the same sides list so they are both
+      // priced and recorded on the line.
+      for (const cid of (item.choice_ids ?? [])) {
+        const c = choiceMap.get(cid);
+        if (c) sides.push({ side_name: c.name, side_price: Number(c.price) || 0 });
+      }
       const sideTotal = sides.reduce((s, x) => s + x.side_price, 0);
       subtotal += (price + sideTotal) * item.quantity;
       processedItems.push({ menu_item_id: item.menu_item_id, item_name: menuItem.name,

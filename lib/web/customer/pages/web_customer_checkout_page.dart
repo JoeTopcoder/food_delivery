@@ -101,6 +101,10 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
         'menu_item_id': c.menuItem.id,
         'quantity': c.quantity,
         'side_ids': c.selectedSides.map((s) => s.id).toList(),
+        'choice_ids': c.selectedOptions.values
+            .expand((choices) => choices)
+            .map((o) => o.id)
+            .toList(),
       }).toList();
 
       // Server-verified pricing

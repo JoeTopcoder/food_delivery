@@ -2376,6 +2376,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
               'menu_item_id': c.menuItem.id,
               'quantity': c.quantity,
               'side_ids': c.selectedSides.map((s) => s.id).toList(),
+              // Selected option choices (e.g. "Add Extra" → Fish/Soda) so the
+              // server prices the add-ons into the verified subtotal. Without
+              // this they fell off the customer's bill entirely.
+              'choice_ids': c.selectedOptions.values
+                  .expand((choices) => choices)
+                  .map((o) => o.id)
+                  .toList(),
             },
           )
           .toList();

@@ -3168,6 +3168,7 @@ class _AdminOrderOptionsButton extends StatelessWidget {
       (Icons.edit_note_rounded, 'Edit Order', () async => _editOrder(context)),
       (Icons.schedule_rounded, 'Reschedule Order', () => _reschedule(context)),
       (Icons.local_shipping_rounded, 'Edit Delivery Fee', () => _editDeliveryFee(context)),
+      (Icons.storefront_rounded, 'Edit Store Cost (driver pays)', () => _editStoreCost(context)),
       (Icons.payments_rounded, 'Change Payment Method', () => _changePayment(context)),
       (Icons.money_off_rounded, 'Block / Allow Cash Payment', () => _toggleCash(context)),
       (Icons.block_rounded, 'Block Customer', () => _blockCustomer(context)),
@@ -3411,6 +3412,47 @@ class _AdminOrderOptionsButton extends StatelessWidget {
       order['total_amount'] = m['total_amount'] ?? order['total_amount'];
       onChanged?.call();
       if (context.mounted) _toast(context, 'Delivery fee updated');
+    } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
+  }
+
+  // ── Edit store cost (the cash the driver hands the restaurant) ──
+  Future<void> _editStoreCost(BuildContext context) async {
+    final current = (order['restaurant_cost_total'] ?? order['subtotal'] ?? 0) as num;
+    final ctl = TextEditingController(text: current.toStringAsFixed(2));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit store cost'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+                'Amount the driver pays the restaurant in cash at the store.',
+                style: TextStyle(fontSize: 12.5, color: Colors.black54)),
+            const SizedBox(height: 12),
+            TextField(
+                controller: ctl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(prefixText: AppConstants.currencySymbol)),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final cost = double.tryParse(ctl.text.trim());
+    if (cost == null || cost < 0) { _toast(context, 'Invalid amount', err: true); return; }
+    try {
+      final r = await _rpc('admin_set_order_store_cost',
+          {'p_order_id': _orderId, 'p_new_cost': cost});
+      final m = r is Map ? r : {};
+      order['restaurant_cost_total'] = m['restaurant_cost_total'] ?? cost;
+      onChanged?.call();
+      if (context.mounted) _toast(context, 'Store cost updated');
     } catch (e) { if (context.mounted) _toast(context, _msg(e), err: true); }
   }
 
