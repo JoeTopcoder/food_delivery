@@ -1055,6 +1055,11 @@ class _UserDetailsSheet extends ConsumerWidget {
           _CustomerActivity(userId: user.id),
 
           const SizedBox(height: 12),
+          // Full list of the customer's past orders, each tappable for detail.
+          _CustomerPastOrders(
+              userId: user.id, userName: user.name ?? user.email ?? 'Customer'),
+
+          const SizedBox(height: 12),
           // What the customer currently has in their cart (even if not ordered).
           _CustomerCart(userId: user.id),
 
@@ -1708,6 +1713,374 @@ class _CustomerActivity extends ConsumerWidget {
             label,
             style: const TextStyle(fontSize: 11, color: Color(0xFF9CA3AF)),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Customer past orders (admin view) ────────────────────────────────────────
+class _CustomerPastOrders extends StatefulWidget {
+  final String userId;
+  final String userName;
+  const _CustomerPastOrders({required this.userId, required this.userName});
+
+  @override
+  State<_CustomerPastOrders> createState() => _CustomerPastOrdersState();
+}
+
+class _CustomerPastOrdersState extends State<_CustomerPastOrders> {
+  late Future<List<Map<String, dynamic>>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _fetch();
+  }
+
+  Future<List<Map<String, dynamic>>> _fetch() async {
+    final rows = await SupabaseConfig.client
+        .from('orders')
+        .select(
+            'id, created_at, status, payment_method, payment_status, '
+            'subtotal, delivery_fee, tax_amount, total_amount, '
+            'restaurant_cost_total, restaurants(name)')
+        .eq('user_id', widget.userId)
+        .order('created_at', ascending: false)
+        .limit(50);
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  String _fmt(String? iso) {
+    final d = iso != null ? DateTime.tryParse(iso)?.toLocal() : null;
+    if (d == null) return '';
+    const m = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug',
+      'Sep', 'Oct', 'Nov', 'Dec'];
+    final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final ap = d.hour < 12 ? 'AM' : 'PM';
+    return '${m[d.month]} ${d.day}, ${d.year} · $h:${d.minute.toString().padLeft(2, '0')} $ap';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sym = AppConstants.currencySymbol;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Past Orders',
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF6B7280))),
+          const SizedBox(height: 10),
+          FutureBuilder<List<Map<String, dynamic>>>(
+            future: _future,
+            builder: (context, snap) {
+              if (snap.connectionState == ConnectionState.waiting) {
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Center(
+                      child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2))),
+                );
+              }
+              if (snap.hasError) {
+                return Text('Orders unavailable: ${friendlyError(snap.error!)}',
+                    style: const TextStyle(
+                        fontSize: 12, color: Color(0xFF9CA3AF)));
+              }
+              final orders = snap.data ?? const [];
+              if (orders.isEmpty) {
+                return const Text('No orders yet.',
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF9CA3AF)));
+              }
+              return Column(
+                children: [
+                  for (final o in orders)
+                    _row(context, o, sym),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, Map<String, dynamic> o, String sym) {
+    final status = (o['status'] ?? '').toString();
+    final rest = (o['restaurants'] as Map?)?['name']?.toString() ?? 'Order';
+    final total = (o['total_amount'] as num?)?.toDouble() ?? 0;
+    final color = _statusColor(status);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => _CustomerOrderDetailSheet(
+              orderId: (o['id'] ?? '').toString(), customerName: widget.userName),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                margin: const EdgeInsets.only(right: 10),
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(rest,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text('${_fmt(o['created_at'] as String?)} · $status',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 11.5, color: Color(0xFF9CA3AF))),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text('$sym${total.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                      fontSize: 13.5, fontWeight: FontWeight.w800)),
+              const Icon(Icons.chevron_right_rounded,
+                  size: 18, color: Color(0xFF9CA3AF)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Color _statusColor(String s) {
+    switch (s) {
+      case 'delivered':
+        return const Color(0xFF10B981);
+      case 'cancelled':
+        return const Color(0xFFEF4444);
+      case 'pending':
+        return const Color(0xFFF59E0B);
+      default:
+        return const Color(0xFF2563EB);
+    }
+  }
+}
+
+// Self-contained order detail for the admin customer view: items + money lines.
+class _CustomerOrderDetailSheet extends StatefulWidget {
+  final String orderId;
+  final String customerName;
+  const _CustomerOrderDetailSheet(
+      {required this.orderId, required this.customerName});
+
+  @override
+  State<_CustomerOrderDetailSheet> createState() =>
+      _CustomerOrderDetailSheetState();
+}
+
+class _CustomerOrderDetailSheetState extends State<_CustomerOrderDetailSheet> {
+  late Future<Map<String, dynamic>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _fetch();
+  }
+
+  Future<Map<String, dynamic>> _fetch() async {
+    final client = SupabaseConfig.client;
+    final order = await client
+        .from('orders')
+        .select(
+            'id, created_at, status, payment_method, payment_status, '
+            'delivery_address, special_instructions, subtotal, delivery_fee, '
+            'tax_amount, discount, total_amount, restaurant_cost_total, '
+            'restaurants(name)')
+        .eq('id', widget.orderId)
+        .single();
+    final items = await client
+        .from('order_items')
+        .select('item_name, quantity, price, subtotal')
+        .eq('order_id', widget.orderId);
+    return {
+      'order': Map<String, dynamic>.from(order as Map),
+      'items': List<Map<String, dynamic>>.from(items as List),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sym = AppConstants.currencySymbol;
+    return DraggableScrollableSheet(
+      initialChildSize: 0.7,
+      minChildSize: 0.4,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (context, scrollCtl) => Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: FutureBuilder<Map<String, dynamic>>(
+          future: _future,
+          builder: (context, snap) {
+            if (snap.connectionState == ConnectionState.waiting) {
+              return const SizedBox(
+                  height: 200,
+                  child: Center(child: CircularProgressIndicator()));
+            }
+            if (snap.hasError) {
+              return Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text('Could not load order: ${friendlyError(snap.error!)}'),
+              );
+            }
+            final order = snap.data!['order'] as Map<String, dynamic>;
+            final items = snap.data!['items'] as List<Map<String, dynamic>>;
+            final sub = (order['subtotal'] as num?)?.toDouble() ?? 0;
+            final del = (order['delivery_fee'] as num?)?.toDouble() ?? 0;
+            final tax = (order['tax_amount'] as num?)?.toDouble() ?? 0;
+            final disc = (order['discount'] as num?)?.toDouble() ?? 0;
+            final total = (order['total_amount'] as num?)?.toDouble() ?? 0;
+            final cost = (order['restaurant_cost_total'] as num?)?.toDouble();
+            // Service fee is not stored; it's the residual the customer paid.
+            final service = total - sub - del - tax + disc;
+            final rest = (order['restaurants'] as Map?)?['name']?.toString() ??
+                'Restaurant';
+
+            return ListView(
+              controller: scrollCtl,
+              padding: EdgeInsets.fromLTRB(
+                  20, 14, 20, 24 + MediaQuery.of(context).padding.bottom),
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: Colors.grey[300],
+                        borderRadius: BorderRadius.circular(2)),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(rest,
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 2),
+                Text(
+                    '${widget.customerName} · ${(order['status'] ?? '').toString()} · '
+                    '${(order['payment_method'] ?? '').toString()}',
+                    style: const TextStyle(
+                        fontSize: 12.5, color: Color(0xFF6B7280))),
+                if ((order['delivery_address'] ?? '').toString().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text('Deliver to: ${order['delivery_address']}',
+                      style: const TextStyle(
+                          fontSize: 12.5, color: Color(0xFF6B7280))),
+                ],
+                if ((order['special_instructions'] ?? '')
+                    .toString()
+                    .trim()
+                    .isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('Note: ${order['special_instructions']}',
+                      style: const TextStyle(
+                          fontSize: 12.5,
+                          fontStyle: FontStyle.italic,
+                          color: Color(0xFF6B7280))),
+                ],
+                const SizedBox(height: 16),
+                const Text('Items',
+                    style:
+                        TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                for (final it in items)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${it['quantity'] ?? 1}×',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 13)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: Text((it['item_name'] ?? 'Item').toString(),
+                                style: const TextStyle(fontSize: 13))),
+                        const SizedBox(width: 8),
+                        Text(
+                            '$sym${((it['subtotal'] ?? it['price'] ?? 0) as num).toStringAsFixed(2)}',
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 14),
+                const Divider(height: 1),
+                const SizedBox(height: 10),
+                _money(context, 'Subtotal', '$sym${sub.toStringAsFixed(2)}'),
+                if (disc > 0)
+                  _money(context, 'Discount', '-$sym${disc.toStringAsFixed(2)}'),
+                _money(context, 'Delivery fee', '$sym${del.toStringAsFixed(2)}'),
+                if (tax > 0)
+                  _money(context, 'Tax', '$sym${tax.toStringAsFixed(2)}'),
+                _money(context, 'Service fee',
+                    '$sym${service.toStringAsFixed(2)}'),
+                _money(context, 'Total', '$sym${total.toStringAsFixed(2)}',
+                    bold: true),
+                if (cost != null) ...[
+                  const SizedBox(height: 10),
+                  const Divider(height: 1),
+                  const SizedBox(height: 10),
+                  _money(context, 'Restaurant cost (driver pays)',
+                      '$sym${cost.toStringAsFixed(2)}'),
+                  _money(context, 'HotBite margin on items',
+                      '$sym${(sub - cost).toStringAsFixed(2)}'),
+                ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _money(BuildContext context, String label, String value,
+      {bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label,
+              style: TextStyle(
+                  fontSize: bold ? 15 : 13,
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w500,
+                  color: bold ? null : const Color(0xFF4B5563))),
+          Text(value,
+              style: TextStyle(
+                  fontSize: bold ? 15 : 13,
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600)),
         ],
       ),
     );
