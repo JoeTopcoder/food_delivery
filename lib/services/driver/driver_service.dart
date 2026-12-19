@@ -292,7 +292,7 @@ class DriverService {
     String? driverId,
     double? driverLat,
     double? driverLng,
-    double radiusKm = 3.0,
+    double radiusKm = 4.0,
   }) async {
     try {
       AppLogger.info('Fetching available orders for delivery');
@@ -482,7 +482,7 @@ class DriverService {
           }
         }
 
-        // Proximity to the store (≤ radiusKm, default 3 km). A dedicated driver
+        // Proximity to the store (≤ radiusKm, default 4 km). A dedicated driver
         // skips this — they get all of their store's orders regardless of
         // distance. An order whose store has no coordinates can't be
         // distance-checked, so it is not offered on the radius path.
