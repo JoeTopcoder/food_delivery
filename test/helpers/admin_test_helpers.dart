@@ -294,7 +294,7 @@ Future<void> setupTestSupabase() async {
   await Supabase.initialize(
     url: 'https://placeholder-test.supabase.co',
     // Minimal valid-format anon key (unsigned, fake secret — test-only)
-    anonKey:
+    publishableKey:
         'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9'
         '.eyJyb2xlIjoiYW5vbiIsImlhdCI6MTYwMDAwMDAwMH0'
         '.placeholder_test_signature',

@@ -25,7 +25,10 @@ class OptionChoice {
   Map<String, dynamic> toJson() => _$OptionChoiceToJson(this);
 }
 
-@JsonSerializable(fieldRename: FieldRename.snake, explicitToJson: true)
+// createFactory: false — OptionGroup has a custom fromJson below, so the
+// generated _$OptionGroupFromJson would be dead code.
+@JsonSerializable(
+    fieldRename: FieldRename.snake, explicitToJson: true, createFactory: false)
 class OptionGroup {
   final String id;
   final String menuItemId;

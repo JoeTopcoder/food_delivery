@@ -273,6 +273,7 @@ class AdminOverviewScreen extends ConsumerWidget {
       _Tool('AI Decision Room', Icons.psychology_rounded, '/admin-ai-decision-room'),
       _Tool('Pricing', Icons.sell_rounded, '/admin-pricing'),
       _Tool('Driver Pay', Icons.payments_rounded, '/admin-driver-pay'),
+      _Tool('Float Management', Icons.account_balance_wallet_rounded, '/admin-float'),
       _Tool('Loyalty', Icons.card_giftcard_rounded, '/admin-loyalty'),
       _Tool('Contracts', Icons.description_rounded, '/admin-contract'),
     ]),

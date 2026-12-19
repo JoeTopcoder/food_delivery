@@ -25,19 +25,6 @@ Map<String, dynamic> _$OptionChoiceToJson(OptionChoice instance) =>
       'sort_order': instance.sortOrder,
     };
 
-OptionGroup _$OptionGroupFromJson(Map<String, dynamic> json) => OptionGroup(
-      id: json['id'] as String,
-      menuItemId: json['menu_item_id'] as String,
-      name: json['name'] as String,
-      isRequired: json['is_required'] as bool? ?? false,
-      maxSelections: (json['max_selections'] as num?)?.toInt() ?? 1,
-      sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
-      choices: (json['choices'] as List<dynamic>?)
-              ?.map((e) => OptionChoice.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          const [],
-    );
-
 Map<String, dynamic> _$OptionGroupToJson(OptionGroup instance) =>
     <String, dynamic>{
       'id': instance.id,

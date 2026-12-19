@@ -540,9 +540,7 @@ class _MultiRestaurantCheckoutScreenState
                                                 selectedAddressIdProvider
                                                     .notifier,
                                               )
-                                              .state = sel
-                                              ? null
-                                              : a.id;
+                                              .select(sel ? null : a.id);
                                           setState(
                                             () => _addressConfirmed = false,
                                           );

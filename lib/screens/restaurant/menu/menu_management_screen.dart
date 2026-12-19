@@ -474,24 +474,24 @@ class _MenuManagementScreenState extends ConsumerState<MenuManagementScreen> {
           title: const Text('Show first on your page'),
           content: SizedBox(
             width: double.maxFinite,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                RadioListTile<String?>(
-                  title: const Text('Default order'),
-                  value: null,
-                  groupValue: selected,
-                  onChanged: (v) => setLocal(() => selected = v),
-                ),
-                ...cats.map(
-                  (c) => RadioListTile<String?>(
-                    title: Text(c),
-                    value: c,
-                    groupValue: selected,
-                    onChanged: (v) => setLocal(() => selected = v),
+            child: RadioGroup<String?>(
+              groupValue: selected,
+              onChanged: (v) => setLocal(() => selected = v),
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  const RadioListTile<String?>(
+                    title: Text('Default order'),
+                    value: null,
                   ),
-                ),
-              ],
+                  ...cats.map(
+                    (c) => RadioListTile<String?>(
+                      title: Text(c),
+                      value: c,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [

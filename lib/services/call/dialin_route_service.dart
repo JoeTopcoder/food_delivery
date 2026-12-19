@@ -126,7 +126,7 @@ class DialInRouteService {
     final uri = Uri(scheme: 'tel', path: route.relayNumber);
     try {
       if (await canLaunchUrl(uri)) {
-        return launchUrl(uri, mode: LaunchMode.externalApplication);
+        return await launchUrl(uri, mode: LaunchMode.externalApplication);
       }
     } catch (e) {
       if (kDebugMode) debugPrint('DialInRouteService.dial: $e');

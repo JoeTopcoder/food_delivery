@@ -602,14 +602,26 @@ class _DriverVerificationScreenState
           style: const TextStyle(color: Colors.white),
           decoration: _darkDecoration('Document Type'),
           items: const [
-            DropdownMenuItem(value: 'national_id', child: Text('National ID')),
-            DropdownMenuItem(value: 'passport', child: Text('Passport')),
+            DropdownMenuItem(
+                value: 'national_id',
+                child: Text('National ID',
+                    style: TextStyle(color: Colors.white))),
+            DropdownMenuItem(
+                value: 'passport',
+                child:
+                    Text('Passport', style: TextStyle(color: Colors.white))),
             DropdownMenuItem(
               value: 'driving_permit',
-              child: Text('Driving Permit'),
+              child: Text('Driving Permit',
+                  style: TextStyle(color: Colors.white)),
             ),
-            DropdownMenuItem(value: 'voters_id', child: Text("Voter's ID")),
-            DropdownMenuItem(value: 'other', child: Text('Other')),
+            DropdownMenuItem(
+                value: 'voters_id',
+                child:
+                    Text("Voter's ID", style: TextStyle(color: Colors.white))),
+            DropdownMenuItem(
+                value: 'other',
+                child: Text('Other', style: TextStyle(color: Colors.white))),
           ],
           onChanged: (v) {
             if (v != null) setState(() => _docType = v);
@@ -723,12 +735,25 @@ class _DriverVerificationScreenState
           style: const TextStyle(color: Colors.white),
           decoration: _darkDecoration('Vehicle Type *'),
           items: const [
-            DropdownMenuItem(value: 'bicycle', child: Text('Bicycle')),
-            DropdownMenuItem(value: 'motorcycle', child: Text('Motorcycle')),
-            DropdownMenuItem(value: 'scooter', child: Text('Scooter')),
-            DropdownMenuItem(value: 'car', child: Text('Car')),
-            DropdownMenuItem(value: 'van', child: Text('Van')),
-            DropdownMenuItem(value: 'truck', child: Text('Truck')),
+            DropdownMenuItem(
+                value: 'bicycle',
+                child: Text('Bicycle', style: TextStyle(color: Colors.white))),
+            DropdownMenuItem(
+                value: 'motorcycle',
+                child:
+                    Text('Motorcycle', style: TextStyle(color: Colors.white))),
+            DropdownMenuItem(
+                value: 'scooter',
+                child: Text('Scooter', style: TextStyle(color: Colors.white))),
+            DropdownMenuItem(
+                value: 'car',
+                child: Text('Car', style: TextStyle(color: Colors.white))),
+            DropdownMenuItem(
+                value: 'van',
+                child: Text('Van', style: TextStyle(color: Colors.white))),
+            DropdownMenuItem(
+                value: 'truck',
+                child: Text('Truck', style: TextStyle(color: Colors.white))),
           ],
           onChanged: (v) {
             if (v != null) setState(() => _vehicleType = v);

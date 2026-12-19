@@ -864,9 +864,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
                                                   selectedAddressIdProvider
                                                       .notifier,
                                                 )
-                                                .state = sel
-                                                ? null
-                                                : a.id;
+                                                .select(sel ? null : a.id);
                                             setState(
                                               () => _addressConfirmed = false,
                                             );
@@ -2628,7 +2626,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
       ref.read(cartProvider.notifier).clearCart();
       ref.read(appliedPromoProvider.notifier).clear();
       ref.read(redeemPointsProvider.notifier).state = 0;
-      ref.read(selectedAddressIdProvider.notifier).state = null;
+      ref.read(selectedAddressIdProvider.notifier).select(null);
       ref.read(isPickupProvider.notifier).state = false;
       // Refresh wallet balance — edge function deducted it server-side.
       if (_selectedPayment == 'wallet') {

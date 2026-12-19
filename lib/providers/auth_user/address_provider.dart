@@ -65,10 +65,21 @@ final defaultAddressProvider = FutureProvider.autoDispose.family<UserAddress?, S
 /// [LastAddressStore]) and re-saves on every change, so reopening the app
 /// preselects their previous address and the delivery fee stays correct until
 /// they switch. A post-order reset to null does NOT clear the remembered value.
-final selectedAddressIdProvider = StateProvider<String?>((ref) {
-  ref.listenSelf((_, next) => LastAddressStore.save(next));
-  return LastAddressStore.lastUsed;
-});
+class SelectedAddressIdNotifier extends Notifier<String?> {
+  @override
+  String? build() {
+    // Persist every change so the previous address is preselected next launch.
+    listenSelf((_, next) => LastAddressStore.save(next));
+    return LastAddressStore.lastUsed;
+  }
+
+  /// Select an address by id (null = fall back to the profile/default address).
+  void select(String? id) => state = id;
+}
+
+final selectedAddressIdProvider =
+    NotifierProvider<SelectedAddressIdNotifier, String?>(
+        SelectedAddressIdNotifier.new);
 
 /// Derives the full [UserAddress] from the latest address list + selected ID.
 /// Falls back to default address when nothing is explicitly selected.

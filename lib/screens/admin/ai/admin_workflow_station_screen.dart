@@ -470,14 +470,24 @@ class _DraftCardState extends State<_DraftCard> {
               const SizedBox(height: 10),
             ],
             const Text('Pick the caption to post:', style: TextStyle(fontSize: 11, color: Colors.grey, fontWeight: FontWeight.w600)),
-            ...captions.asMap().entries.map((e) => RadioListTile<int>(
-                  value: e.key,
-                  groupValue: _selectedIndex,
-                  onChanged: (v) => setState(() => _selectedIndex = v ?? 0),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(e.value, style: const TextStyle(fontSize: 13, height: 1.4)),
-                )),
+            RadioGroup<int>(
+              groupValue: _selectedIndex,
+              onChanged: (v) => setState(() => _selectedIndex = v ?? 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: captions
+                    .asMap()
+                    .entries
+                    .map((e) => RadioListTile<int>(
+                          value: e.key,
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(e.value,
+                              style: const TextStyle(fontSize: 13, height: 1.4)),
+                        ))
+                    .toList(),
+              ),
+            ),
             const SizedBox(height: 8),
             Row(
               children: [
