@@ -540,6 +540,19 @@ class _UserCard extends StatelessWidget {
     }
   }
 
+  Widget _initialAvatarTile(String initial) => Container(
+        color: _roleColor.withValues(alpha: 0.15),
+        alignment: Alignment.center,
+        child: Text(
+          initial,
+          style: TextStyle(
+            color: _roleColor,
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final isActive = user.isActive;
@@ -567,23 +580,21 @@ class _UserCard extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              // Avatar
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: _roleColor.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: Text(
-                    initial,
-                    style: TextStyle(
-                      color: _roleColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
+              // Avatar — show the uploaded profile picture when the user has
+              // one, else fall back to the coloured initial.
+              ClipOval(
+                child: SizedBox(
+                  width: 46,
+                  height: 46,
+                  child: (user.profileImageUrl != null &&
+                          user.profileImageUrl!.isNotEmpty)
+                      ? Image.network(
+                          user.profileImageUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              _initialAvatarTile(initial),
+                        )
+                      : _initialAvatarTile(initial),
                 ),
               ),
               const SizedBox(width: 12),
