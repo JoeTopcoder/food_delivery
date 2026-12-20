@@ -65,14 +65,19 @@ async function getConfigStr(key: string): Promise<string | null> {
   return data ? (data.value as string) : null;
 }
 
-/** True while a platform-wide free-delivery promo is active. */
-async function isFreeDeliveryActive(): Promise<boolean> {
-  const enabled = (await getConfigStr("free_delivery_enabled")) === "true";
-  if (!enabled) return false;
-  const until = await getConfigStr("free_delivery_until");
-  if (!until) return false;
-  const ms = Date.parse(until);
-  return Number.isFinite(ms) && Date.now() < ms;
+/** Fraction (0..1) of the delivery fee to waive now, from the admin
+ *  delivery-discount promo. 0 when disabled, expired, or 0%. */
+async function deliveryDiscountFraction(): Promise<number> {
+  const enabled = (await getConfigStr("delivery_discount_enabled")) === "true";
+  if (!enabled) return 0;
+  const until = (await getConfigStr("delivery_discount_until")) ?? "";
+  if (until.trim() !== "") {
+    const ms = Date.parse(until);
+    if (!Number.isFinite(ms) || Date.now() >= ms) return 0;
+  }
+  const pct = parseFloat((await getConfigStr("delivery_discount_percent")) ?? "0");
+  if (!Number.isFinite(pct) || pct <= 0) return 0;
+  return Math.min(100, Math.max(0, pct)) / 100;
 }
 
 function pointInPolygon(lat: number, lng: number, polygon: Array<{lat: number; lng: number}>): boolean {
@@ -372,13 +377,16 @@ Deno.serve(async (request) => {
       }
     }
 
-    // ── Free-delivery promo (server-authoritative) ─────────────────────────
-    // While active, waive the grocery delivery fee for delivery orders. Done
-    // before totals/subscription so the whole order reflects a 0 fee and no
-    // free-delivery subscription is consumed for an already-free order.
-    if (!isPickup && deliveryFee > 0 && await isFreeDeliveryActive()) {
-      console.log(`[grocery-order] free-delivery promo: waived ${deliveryFee}`);
-      deliveryFee = 0;
+    // ── Delivery-fee discount promo (server-authoritative) ─────────────────
+    // While active, reduce the grocery delivery fee by the admin-set percent
+    // (100% = free). Done before totals/subscription so the order reflects the
+    // reduced fee and no free-delivery subscription is consumed when fully free.
+    if (!isPickup && deliveryFee > 0) {
+      const frac = await deliveryDiscountFraction();
+      if (frac > 0) {
+        deliveryFee = Math.round(deliveryFee * (1 - frac) * 100) / 100;
+        console.log(`[grocery-order] delivery discount ${Math.round(frac * 100)}%: fee now ${deliveryFee}`);
+      }
     }
 
     // ── 5. Subscription eligibility (consumed atomically after order create) ──

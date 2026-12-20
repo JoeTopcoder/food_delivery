@@ -263,6 +263,7 @@ class AdminOverviewScreen extends ConsumerWidget {
       _Tool('Config Audit', Icons.history_rounded, '/admin-config-audit'),
       _Tool('Refund Center', Icons.gavel_rounded, '/admin-refund-center'),
       _Tool('Test Data', Icons.cleaning_services_rounded, '/admin-mock-data'),
+      _Tool('Delivery Waiver', Icons.local_shipping_rounded, '/admin-delivery-waiver'),
     ]),
     _ToolCat('Dashboards & Finance', [
       _Tool('Operating', Icons.insights_rounded, '/admin-operating-dashboard'),

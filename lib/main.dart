@@ -103,6 +103,7 @@ import 'screens/admin/core/admin_reconciliation_screen.dart';
 import 'screens/admin/core/admin_config_audit_screen.dart';
 import 'screens/admin/core/admin_mock_data_screen.dart';
 import 'screens/admin/core/admin_dispute_center_screen.dart';
+import 'screens/admin/config/admin_delivery_discount_screen.dart';
 import 'screens/admin/core/admin_mfa_setup_screen.dart';
 import 'screens/admin/core/admin_gate.dart';
 import 'screens/company/my_company_screen.dart';
@@ -1969,6 +1970,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 builder: (context) => const RoleGuard(
                   allowedRoles: ['admin'],
                   child: AdminDisputeCenterScreen(),
+                ),
+              );
+            case '/admin-delivery-waiver':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminDeliveryDiscountScreen(),
                 ),
               );
             case '/admin-services':
