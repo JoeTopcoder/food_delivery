@@ -45,3 +45,15 @@ final reconciliationProvider =
   final res = await SupabaseConfig.client.rpc('admin_reconciliation');
   return Reconciliation.fromJson(Map<String, dynamic>.from(res as Map));
 });
+
+class AdminReconciliationService {
+  /// Create/fill the driver_earnings ledger row for a delivered order that was
+  /// never paid, using the same tiered logic as the delivery trigger.
+  /// Returns the recorded total payout.
+  static Future<double> recomputeDeliveryPay(String orderId) async {
+    final res = await SupabaseConfig.client.rpc('admin_recompute_delivery_pay',
+        params: {'p_order_id': orderId});
+    final m = Map<String, dynamic>.from(res as Map);
+    return (m['total_payout'] as num?)?.toDouble() ?? 0;
+  }
+}

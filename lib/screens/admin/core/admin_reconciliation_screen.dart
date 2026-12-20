@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../utils/app_theme.dart';
+import '../../../utils/app_feedback_widgets.dart';
 import '../../../utils/friendly_error.dart';
 import '../../../config/app_constants.dart';
 import '../../../providers/admin/reconciliation_provider.dart';
@@ -118,9 +119,12 @@ class AdminReconciliationScreen extends ConsumerWidget {
                   title: Text(o['restaurant']?.toString() ?? '—',
                       style: const TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: Text(
-                      '#${_short(o['order_id']?.toString())} · ${(o['has_ledger'] == true) ? 'zero payout' : 'no ledger row'}'),
-                  trailing: Text(_money((o['total'] as num?) ?? 0),
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                      '#${_short(o['order_id']?.toString())} · ${(o['has_ledger'] == true) ? 'zero payout' : 'no ledger row'} · ${_money((o['total'] as num?) ?? 0)}'),
+                  trailing: TextButton(
+                    onPressed: () =>
+                        _recompute(context, ref, o['order_id']?.toString()),
+                    child: const Text('Recompute'),
+                  ),
                 ),
               ),
             ],
@@ -128,6 +132,41 @@ class AdminReconciliationScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _recompute(
+      BuildContext context, WidgetRef ref, String? orderId) async {
+    if (orderId == null || orderId.isEmpty) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Recompute driver pay?'),
+        content: Text(
+            'Record the missing payout for order #${_short(orderId)} using the '
+            'configured distance tiers. This writes the earnings ledger row.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Recompute')),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      final paid =
+          await AdminReconciliationService.recomputeDeliveryPay(orderId);
+      ref.invalidate(reconciliationProvider);
+      if (context.mounted) {
+        AppSnackbar.success(context, 'Recorded ${_money(paid)}');
+      }
+    } catch (e) {
+      if (context.mounted) AppSnackbar.error(context, friendlyError(e));
+    }
   }
 
   Widget _section(
