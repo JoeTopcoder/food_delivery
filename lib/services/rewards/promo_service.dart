@@ -138,6 +138,33 @@ class PromoService {
     });
   }
 
+  /// Full-form edit of an existing promo. Nulls clear the optional fields
+  /// (min order / max uses / expiry / per-user limit). Target customer is not
+  /// changed. applies_to is one of 'subtotal' | 'delivery_fee' | 'total'.
+  Future<void> updatePromo({
+    required String promoId,
+    required String code,
+    required String discountType,
+    required double discountValue,
+    double? minOrderAmount,
+    int? maxUses,
+    DateTime? expiresAt,
+    int? perUserLimit,
+    String appliesTo = 'subtotal',
+  }) async {
+    await _client.rpc('admin_update_promo', params: {
+      'p_promo_id': promoId,
+      'p_code': code.toUpperCase(),
+      'p_discount_type': discountType,
+      'p_discount_value': discountValue,
+      'p_min_order_amount': minOrderAmount,
+      'p_max_uses': maxUses,
+      'p_expires_at': expiresAt?.toIso8601String(),
+      'p_per_user_limit': perUserLimit,
+      'p_applies_to': appliesTo,
+    });
+  }
+
   Future<void> toggleActive(String promoId, bool isActive) async {
     await _client.rpc('admin_set_promo_active',
         params: {'p_promo_id': promoId, 'p_is_active': isActive});

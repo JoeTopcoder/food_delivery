@@ -166,7 +166,17 @@ class _PromoCard extends ConsumerWidget {
                   color: Color(0xFF9CA3AF),
                 ),
                 onSelected: (v) async {
-                  if (v == 'toggle') {
+                  if (v == 'edit') {
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      builder: (_) => _CreatePromoSheet(
+                        existing: promo,
+                        onSaved: onRefresh,
+                      ),
+                    );
+                  } else if (v == 'toggle') {
                     await service.toggleActive(promo.id, !promo.isActive);
                     onRefresh();
                   } else if (v == 'delete') {
@@ -198,6 +208,10 @@ class _PromoCard extends ConsumerWidget {
                   }
                 },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Text('Edit'),
+                  ),
                   PopupMenuItem(
                     value: 'toggle',
                     child: Text(promo.isActive ? 'Deactivate' : 'Activate'),
@@ -300,7 +314,10 @@ class _InfoPill extends StatelessWidget {
 
 class _CreatePromoSheet extends ConsumerStatefulWidget {
   final VoidCallback onSaved;
-  const _CreatePromoSheet({required this.onSaved});
+
+  /// When set, the sheet edits this existing promo instead of creating one.
+  final PromoCode? existing;
+  const _CreatePromoSheet({required this.onSaved, this.existing});
 
   @override
   ConsumerState<_CreatePromoSheet> createState() => _CreatePromoSheetState();
@@ -318,6 +335,27 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
   String _appliesTo = 'subtotal'; // subtotal | delivery_fee | total
   DateTime? _expiresAt;
   bool _loading = false;
+
+  bool get _isEdit => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    if (e != null) {
+      _codeCtrl.text = e.code;
+      _valueCtrl.text = e.discountValue
+          .toStringAsFixed(e.discountValue.truncateToDouble() == e.discountValue ? 0 : 2);
+      if (e.minOrderAmount != null) {
+        _minCtrl.text = e.minOrderAmount!.toStringAsFixed(0);
+      }
+      if (e.maxUses != null) _maxUsesCtrl.text = e.maxUses.toString();
+      if (e.perUserLimit != null) _perUserCtrl.text = e.perUserLimit.toString();
+      _type = e.discountType;
+      _appliesTo = e.appliesTo;
+      _expiresAt = e.expiresAt;
+    }
+  }
 
   @override
   void dispose() {
@@ -360,9 +398,10 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                const Text(
-                  'Create Promo Code',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                Text(
+                  _isEdit ? 'Edit Promo Code' : 'Create Promo Code',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -377,18 +416,21 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
                 ),
                 const SizedBox(height: 12),
                 // Optional: lock this code to one customer (by email). Leave
-                // blank for a code anyone can use.
-                TextFormField(
-                  controller: _customerEmailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'Assign to customer email (optional)',
-                    helperText: 'Leave blank for everyone',
-                    prefixIcon: Icon(Icons.person_outline),
-                    border: OutlineInputBorder(),
+                // blank for a code anyone can use. Only when creating — the
+                // assigned customer isn't changed on edit.
+                if (!_isEdit) ...[
+                  TextFormField(
+                    controller: _customerEmailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Assign to customer email (optional)',
+                      helperText: 'Leave blank for everyone',
+                      prefixIcon: Icon(Icons.person_outline),
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 12),
+                ],
                 // Type + Value row
                 Row(
                   children: [
@@ -576,9 +618,9 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
                             color: Colors.white,
                             strokeWidth: 2,
                           )
-                        : const Text(
-                            'Create Promo',
-                            style: TextStyle(
+                        : Text(
+                            _isEdit ? 'Save Changes' : 'Create Promo',
+                            style: const TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 15,
                             ),
@@ -598,25 +640,40 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
     setState(() => _loading = true);
     try {
       final service = ref.read(promoServiceProvider);
-      await service.createPromo(
-        code: _codeCtrl.text.trim(),
-        discountType: _type,
-        discountValue: double.parse(_valueCtrl.text),
-        minOrderAmount: _minCtrl.text.isNotEmpty
-            ? double.tryParse(_minCtrl.text)
-            : null,
-        maxUses: _maxUsesCtrl.text.isNotEmpty
-            ? int.tryParse(_maxUsesCtrl.text)
-            : null,
-        expiresAt: _expiresAt,
-        targetUserEmail: _customerEmailCtrl.text.trim().isEmpty
-            ? null
-            : _customerEmailCtrl.text.trim(),
-        perUserLimit: _perUserCtrl.text.trim().isEmpty
-            ? null
-            : int.tryParse(_perUserCtrl.text.trim()),
-        appliesTo: _appliesTo,
-      );
+      final minOrder =
+          _minCtrl.text.isNotEmpty ? double.tryParse(_minCtrl.text) : null;
+      final maxUses =
+          _maxUsesCtrl.text.isNotEmpty ? int.tryParse(_maxUsesCtrl.text) : null;
+      final perUser = _perUserCtrl.text.trim().isEmpty
+          ? null
+          : int.tryParse(_perUserCtrl.text.trim());
+      if (_isEdit) {
+        await service.updatePromo(
+          promoId: widget.existing!.id,
+          code: _codeCtrl.text.trim(),
+          discountType: _type,
+          discountValue: double.parse(_valueCtrl.text),
+          minOrderAmount: minOrder,
+          maxUses: maxUses,
+          expiresAt: _expiresAt,
+          perUserLimit: perUser,
+          appliesTo: _appliesTo,
+        );
+      } else {
+        await service.createPromo(
+          code: _codeCtrl.text.trim(),
+          discountType: _type,
+          discountValue: double.parse(_valueCtrl.text),
+          minOrderAmount: minOrder,
+          maxUses: maxUses,
+          expiresAt: _expiresAt,
+          targetUserEmail: _customerEmailCtrl.text.trim().isEmpty
+              ? null
+              : _customerEmailCtrl.text.trim(),
+          perUserLimit: perUser,
+          appliesTo: _appliesTo,
+        );
+      }
       widget.onSaved();
       if (mounted) Navigator.pop(context);
     } catch (e) {
