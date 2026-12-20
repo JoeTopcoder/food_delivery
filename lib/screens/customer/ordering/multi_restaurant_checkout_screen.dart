@@ -462,13 +462,26 @@ class _MultiRestaurantCheckoutScreenState
 
     if (isStudentOrder) totalDeliveryFee = AppConstants.studentDeliveryFee;
 
+    // Admin delivery-fee waiver promo. create-multi-restaurant-order applies the
+    // same waiver off `client_delivery_fee`, so the SUBMIT payload must keep the
+    // full fee (passed as deliveryFee below). Here we only reduce the displayed
+    // total — and thus the Payment Sheet / wallet charge, which use `total` — so
+    // the customer sees and pays the discounted amount the server will record.
+    final deliveryDiscount =
+        ref.watch(deliveryDiscountConfigProvider).valueOrNull;
+    final deliveryWaived = totalDeliveryFee -
+        (deliveryDiscount ??
+                const DeliveryDiscountConfig(enabled: false, percent: 0))
+            .apply(totalDeliveryFee);
+
     final platformFee = AppConstants.calculateServiceFee(subtotal);
     final total =
         subtotal +
         totalDeliveryFee +
         totalExtraStopFee +
         platformFee +
-        _driverTip;
+        _driverTip -
+        deliveryWaived;
 
     if (cartItems.isEmpty) {
       return Scaffold(
@@ -1078,6 +1091,12 @@ class _MultiRestaurantCheckoutScreenState
                         _SummaryRow(
                           'Driver Tip',
                           '${AppConstants.currencySymbol}${_driverTip.toStringAsFixed(2)}',
+                          valueColor: const Color(0xFF10B981),
+                        ),
+                      if (deliveryWaived > 0)
+                        _SummaryRow(
+                          'Delivery Discount',
+                          '-${AppConstants.currencySymbol}${deliveryWaived.toStringAsFixed(2)}',
                           valueColor: const Color(0xFF10B981),
                         ),
                       Divider(

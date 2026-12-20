@@ -595,7 +595,14 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
     // ── Group order discount (60% of regular delivery fee) ──────────
     final groupParticipantCount = ref.watch(groupOrderParticipantCountProvider);
     final isGroupOrder = groupParticipantCount > 0;
-    final deliveryFee = isGroupOrder ? baseDeliveryFee * 0.60 : baseDeliveryFee;
+    // Admin delivery-fee waiver promo (100% = free). Display-only here; the
+    // place-order edge function applies the same waiver server-side to the
+    // actual charge, so showing it keeps the screen honest.
+    final deliveryDiscount =
+        ref.watch(deliveryDiscountConfigProvider).valueOrNull;
+    final deliveryFee = (deliveryDiscount ??
+            const DeliveryDiscountConfig(enabled: false, percent: 0))
+        .apply(isGroupOrder ? baseDeliveryFee * 0.60 : baseDeliveryFee);
 
     final pickupServiceFee =
         restaurant?.serviceFee ?? AppConstants.pickupServiceFee;

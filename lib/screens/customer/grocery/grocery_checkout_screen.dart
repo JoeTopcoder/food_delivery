@@ -221,6 +221,17 @@ class _GroceryCheckoutScreenState extends ConsumerState<GroceryCheckoutScreen>
     final subDeliveryFree = subEligible;
     if (subDeliveryFree) activeFee = 0.0;
 
+    // Admin delivery-fee waiver promo. grocery-order applies the same waiver to
+    // its own server-computed fee, so discounting the displayed fee here keeps
+    // the screen, wallet check and card charge in step with what's charged.
+    if (!isPickup) {
+      final deliveryDiscount =
+          ref.watch(deliveryDiscountConfigProvider).valueOrNull;
+      activeFee = (deliveryDiscount ??
+              const DeliveryDiscountConfig(enabled: false, percent: 0))
+          .apply(activeFee);
+    }
+
     final platformServiceFee = AppConstants.calculateServiceFee(
       subtotal,
       otherCharges: activeFee,

@@ -157,6 +157,57 @@ final priorityDeliveryConfigProvider =
   }
 });
 
+// ── Delivery-fee waiver (admin promo) ──────────────────────
+/// Active delivery-fee discount the customer app should reflect. Mirrors the
+/// server (place-order etc.): enabled, non-zero percent, and before the end
+/// time. `fraction` is 0..1 (1 = fully free) and 0 when inactive.
+class DeliveryDiscountConfig {
+  final bool enabled;
+  final double percent; // 0..100
+  final DateTime? until; // null = no expiry
+  const DeliveryDiscountConfig(
+      {required this.enabled, required this.percent, this.until});
+
+  double get fraction {
+    if (!enabled || percent <= 0) return 0;
+    if (until != null && !DateTime.now().toUtc().isBefore(until!.toUtc())) {
+      return 0;
+    }
+    return (percent.clamp(0, 100)) / 100.0;
+  }
+
+  /// Apply the current waiver to a delivery fee.
+  double apply(double fee) => fee <= 0 ? fee : fee * (1 - fraction);
+}
+
+final deliveryDiscountConfigProvider =
+    FutureProvider.autoDispose<DeliveryDiscountConfig>((ref) async {
+  ref.watch(configVersionProvider);
+  try {
+    final rows = await SupabaseConfig.client.from('app_config').select('key, value').inFilter(
+        'key',
+        ['delivery_discount_enabled', 'delivery_discount_percent', 'delivery_discount_until']);
+    var enabled = false;
+    var percent = 0.0;
+    DateTime? until;
+    for (final r in (rows as List)) {
+      final v = r['value']?.toString() ?? '';
+      switch (r['key']) {
+        case 'delivery_discount_enabled':
+          enabled = v == 'true' || v == '1';
+        case 'delivery_discount_percent':
+          percent = double.tryParse(v) ?? 0.0;
+        case 'delivery_discount_until':
+          until = v.trim().isEmpty ? null : DateTime.tryParse(v);
+      }
+    }
+    return DeliveryDiscountConfig(
+        enabled: enabled, percent: percent, until: until);
+  } catch (_) {
+    return const DeliveryDiscountConfig(enabled: false, percent: 0);
+  }
+});
+
 // ── Screen (bottom-nav tab) visibility provider ────────────
 /// Whether a customer bottom-nav tab is shown. Admin-controlled via app_config;
 /// re-evaluates on any config change. Keys: 'home','grocery','orders',
