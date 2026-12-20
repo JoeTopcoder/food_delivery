@@ -71,11 +71,17 @@ class AdminOverviewScreen extends ConsumerWidget {
     final activeStores = (s['active_stores'] ?? 0).toString();
     final loading = stats.isLoading;
 
-    // Tithes = 10% of this quarter's platform revenue (refreshes daily).
+    // Tithes = 10% of this quarter's ACCRUAL platform revenue (earned on
+    // delivered orders), refreshes daily. Uses accounting_net_revenue, not the
+    // cash-basis platform_revenue, so paying out a driver (or reversing a
+    // payout) never moves the tithe — it only grows as orders are delivered.
     final quarterStats =
         ref.watch(adminOverviewStatsProvider('quarter')).valueOrNull ??
             const {};
-    final quarterRev = ((quarterStats['platform_revenue'] ?? 0) as num).toDouble();
+    final quarterRev = ((quarterStats['accounting_net_revenue'] ??
+            quarterStats['platform_revenue'] ??
+            0) as num)
+        .toDouble();
     final tithesDue = quarterRev > 0 ? quarterRev * 0.10 : 0.0;
 
     return Scaffold(

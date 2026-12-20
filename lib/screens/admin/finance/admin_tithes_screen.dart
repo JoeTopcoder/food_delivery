@@ -85,8 +85,16 @@ class AdminTithesScreen extends ConsumerWidget {
                 child: Text('Could not load revenue: ${friendlyError(e)}'),
               ),
               data: (s) {
+                // Tithes are based on ACCRUAL platform revenue (earned on
+                // delivered orders), NOT the cash-basis figure. The cash-basis
+                // number adds back unpaid driver pay, so it would rise/fall when
+                // a driver is paid out or a payout is reversed. The tithe must
+                // only grow as orders are delivered and never move on a payout,
+                // so use accounting_net_revenue.
                 final revenue =
-                    (s['platform_revenue'] as num?)?.toDouble() ?? 0;
+                    (s['accounting_net_revenue'] as num?)?.toDouble() ??
+                        (s['platform_revenue'] as num?)?.toDouble() ??
+                        0;
                 final due = revenue > 0 ? revenue * 0.10 : 0.0;
                 final paid = paymentsAsync.valueOrNull?.fold<double>(
                         0,
