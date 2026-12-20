@@ -98,6 +98,11 @@ import 'screens/admin/marketing/admin_social_media_screen.dart';
 import 'screens/admin/finance/admin_member_savings_report_screen.dart';
 import 'screens/admin/marketing/admin_referral_screen.dart';
 import 'screens/admin/core/admin_db_health_screen.dart';
+import 'screens/admin/core/admin_stuck_operations_screen.dart';
+import 'screens/admin/core/admin_reconciliation_screen.dart';
+import 'screens/admin/core/admin_config_audit_screen.dart';
+import 'screens/admin/core/admin_mock_data_screen.dart';
+import 'screens/admin/core/admin_dispute_center_screen.dart';
 import 'screens/admin/core/admin_mfa_setup_screen.dart';
 import 'screens/admin/core/admin_gate.dart';
 import 'screens/company/my_company_screen.dart';
@@ -1929,6 +1934,41 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 builder: (context) => const RoleGuard(
                   allowedRoles: ['admin'],
                   child: AdminFloatScreen(),
+                ),
+              );
+            case '/admin-stuck-ops':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminStuckOperationsScreen(),
+                ),
+              );
+            case '/admin-reconciliation':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminReconciliationScreen(),
+                ),
+              );
+            case '/admin-config-audit':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminConfigAuditScreen(),
+                ),
+              );
+            case '/admin-mock-data':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminMockDataScreen(),
+                ),
+              );
+            case '/admin-refund-center':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminDisputeCenterScreen(),
                 ),
               );
             case '/admin-services':

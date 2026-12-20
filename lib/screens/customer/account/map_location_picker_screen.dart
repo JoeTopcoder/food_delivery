@@ -255,9 +255,25 @@ class _MapLocationPickerScreenState extends State<MapLocationPickerScreen>
                 featureName: featureName,
               )
             : null;
-        if (formatted != null && formatted.isNotEmpty) {
-          setState(() => _address = formatted);
-        }
+        // Always show something real for a placed pin. The clean formatted
+        // address is best, but when OSM has no road/house/city to build one
+        // (rural lots, new developments, sparse data) fall back to the raw
+        // display_name, then to coordinates — never leave the "move the pin"
+        // placeholder sitting over an actual location.
+        final displayName = (data['display_name'] as String? ?? '').trim();
+        final resolved = (formatted != null && formatted.isNotEmpty)
+            ? formatted
+            : displayName.isNotEmpty
+                ? displayName
+                : '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}';
+        setState(() => _address = resolved);
+      } else {
+        // Non-200 (e.g. Nominatim rate-limited this request): show the
+        // coordinates rather than leaving the placeholder.
+        setState(
+          () => _address =
+              '${pos.latitude.toStringAsFixed(5)}, ${pos.longitude.toStringAsFixed(5)}',
+        );
       }
     } catch (_) {
       if (!mounted) return;

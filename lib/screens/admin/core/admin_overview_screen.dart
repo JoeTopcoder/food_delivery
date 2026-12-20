@@ -257,6 +257,13 @@ class AdminOverviewScreen extends ConsumerWidget {
 
   // Complete function catalog carried over from the classic admin dashboard.
   static const List<_ToolCat> _allTools = [
+    _ToolCat('Operations & Integrity', [
+      _Tool('Stuck Operations', Icons.warning_amber_rounded, '/admin-stuck-ops'),
+      _Tool('Reconciliation', Icons.balance_rounded, '/admin-reconciliation'),
+      _Tool('Config Audit', Icons.history_rounded, '/admin-config-audit'),
+      _Tool('Refund Center', Icons.gavel_rounded, '/admin-refund-center'),
+      _Tool('Test Data', Icons.cleaning_services_rounded, '/admin-mock-data'),
+    ]),
     _ToolCat('Dashboards & Finance', [
       _Tool('Operating', Icons.insights_rounded, '/admin-operating-dashboard'),
       _Tool('Survival', Icons.speed_rounded, '/admin-survival'),
