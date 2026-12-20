@@ -8,6 +8,8 @@ class PromoCode {
   final String appliesTo;
   final double? minOrderAmount;
   final int? maxUses;
+  /// How many times EACH customer may redeem this code (null = unlimited).
+  final int? perUserLimit;
   final int usedCount;
   final DateTime? expiresAt;
   final bool isActive;
@@ -21,6 +23,7 @@ class PromoCode {
     this.appliesTo = 'subtotal',
     this.minOrderAmount,
     this.maxUses,
+    this.perUserLimit,
     required this.usedCount,
     this.expiresAt,
     required this.isActive,
@@ -35,6 +38,7 @@ class PromoCode {
     appliesTo: json['applies_to'] as String? ?? 'subtotal',
     minOrderAmount: (json['min_order_amount'] as num?)?.toDouble(),
     maxUses: json['max_uses'] as int?,
+    perUserLimit: json['per_user_limit'] as int?,
     usedCount: (json['usage_count'] as num? ?? 0).toInt(),
     expiresAt: json['expires_at'] != null
         ? DateTime.parse(json['expires_at'] as String)
@@ -51,6 +55,7 @@ class PromoCode {
     'applies_to': appliesTo,
     if (minOrderAmount != null) 'min_order_amount': minOrderAmount,
     if (maxUses != null) 'max_uses': maxUses,
+    if (perUserLimit != null) 'per_user_limit': perUserLimit,
     'usage_count': usedCount,
     if (expiresAt != null) 'expires_at': expiresAt!.toIso8601String(),
     'is_active': isActive,

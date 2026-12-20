@@ -235,6 +235,14 @@ class _PromoCard extends ConsumerWidget {
                   icon: Icons.people_rounded,
                   color: const Color(0xFF10B981),
                 ),
+              if (promo.perUserLimit != null)
+                _InfoPill(
+                  label: promo.perUserLimit == 1
+                      ? '1 per customer'
+                      : '${promo.perUserLimit} per customer',
+                  icon: Icons.repeat_rounded,
+                  color: const Color(0xFF8B5CF6),
+                ),
               if (promo.expiresAt != null)
                 _InfoPill(
                   label: 'Exp ${DateFormat('MMM d').format(toJamaicaOf(promo.expiresAt!))}',
@@ -295,6 +303,7 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
   final _valueCtrl = TextEditingController();
   final _minCtrl = TextEditingController();
   final _maxUsesCtrl = TextEditingController();
+  final _perUserCtrl = TextEditingController();
   final _customerEmailCtrl = TextEditingController();
   String _type = 'percentage';
   DateTime? _expiresAt;
@@ -306,6 +315,7 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
     _valueCtrl.dispose();
     _minCtrl.dispose();
     _maxUsesCtrl.dispose();
+    _perUserCtrl.dispose();
     _customerEmailCtrl.dispose();
     super.dispose();
   }
@@ -431,11 +441,32 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
                         keyboardType: TextInputType.number,
                         decoration: const InputDecoration(
                           labelText: 'Max Uses (optional)',
+                          helperText: 'Total, all customers',
                           border: OutlineInputBorder(),
                         ),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                // Per-customer usage cap: how many times EACH customer may
+                // redeem this code. Blank = unlimited per customer.
+                TextFormField(
+                  controller: _perUserCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Uses per customer (optional)',
+                    helperText: 'How many times each customer can use it. '
+                        'Blank = unlimited. Enter 1 for one-per-customer.',
+                    prefixIcon: Icon(Icons.repeat_rounded),
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return null;
+                    final n = int.tryParse(v.trim());
+                    if (n == null || n <= 0) return 'Enter a positive number';
+                    return null;
+                  },
                 ),
                 const SizedBox(height: 12),
                 // Expires at
@@ -545,6 +576,9 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
         targetUserEmail: _customerEmailCtrl.text.trim().isEmpty
             ? null
             : _customerEmailCtrl.text.trim(),
+        perUserLimit: _perUserCtrl.text.trim().isEmpty
+            ? null
+            : int.tryParse(_perUserCtrl.text.trim()),
       );
       widget.onSaved();
       if (mounted) Navigator.pop(context);

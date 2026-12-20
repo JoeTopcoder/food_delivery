@@ -90,9 +90,31 @@ Deno.serve(async (request) => {
       if (promo.expires_at && new Date(promo.expires_at) < new Date()) {
         return json({ valid: false, error: "This code has expired." });
       }
-      // Usage limit check
+      // Usage limit check (global cap across all customers)
       if (promo.max_uses !== null && promo.usage_count >= promo.max_uses) {
         return json({ valid: false, error: "This code has already been used." });
+      }
+      // Per-user usage limit — how many times THIS customer may redeem the code.
+      // Counted from their prior non-cancelled orders carrying this code.
+      if (promo.per_user_limit !== null && promo.per_user_limit !== undefined) {
+        const callerId = callerIdFromJwt(request);
+        if (!callerId) {
+          return json({ valid: false, error: "Please sign in to use this code." });
+        }
+        const { count } = await admin
+          .from("orders")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", callerId)
+          .eq("promo_code", promo.code)
+          .neq("status", "cancelled");
+        if ((count ?? 0) >= promo.per_user_limit) {
+          return json({
+            valid: false,
+            error: promo.per_user_limit === 1
+              ? "You've already used this code."
+              : `You've reached the limit of ${promo.per_user_limit} uses for this code.`,
+          });
+        }
       }
       // Min order amount check
       if (promo.min_order_amount && subtotal < promo.min_order_amount) {

@@ -118,6 +118,7 @@ class PromoService {
     int? maxUses,
     DateTime? expiresAt,
     String? targetUserEmail,
+    int? perUserLimit,
   }) async {
     // Admin writes go through SECURITY DEFINER RPCs (gated by require_admin),
     // matching the rest of the admin app. A direct table insert is blocked by
@@ -131,6 +132,7 @@ class PromoService {
       'p_expires_at': expiresAt?.toIso8601String(),
       if (targetUserEmail != null && targetUserEmail.trim().isNotEmpty)
         'p_target_user_email': targetUserEmail.trim(),
+      if (perUserLimit != null) 'p_per_user_limit': perUserLimit,
     });
   }
 
