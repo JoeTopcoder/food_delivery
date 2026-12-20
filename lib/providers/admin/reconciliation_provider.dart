@@ -7,14 +7,18 @@ class Reconciliation {
   final List<Map<String, dynamic>> walletMismatches;
   final List<Map<String, dynamic>> negativeFloats;
   final List<Map<String, dynamic>> unpaidDeliveries;
+  final List<Map<String, dynamic>> driverPayoutsDue;
   final double totalOwedToDrivers;
+  final double totalPayableToDrivers;
   final DateTime generatedAt;
 
   const Reconciliation({
     required this.walletMismatches,
     required this.negativeFloats,
     required this.unpaidDeliveries,
+    required this.driverPayoutsDue,
     required this.totalOwedToDrivers,
+    required this.totalPayableToDrivers,
     required this.generatedAt,
   });
 
@@ -32,8 +36,11 @@ class Reconciliation {
         walletMismatches: _list(j['wallet_mismatches']),
         negativeFloats: _list(j['negative_floats']),
         unpaidDeliveries: _list(j['unpaid_deliveries']),
+        driverPayoutsDue: _list(j['driver_payouts_due']),
         totalOwedToDrivers:
             (j['total_owed_to_drivers'] as num?)?.toDouble() ?? 0,
+        totalPayableToDrivers:
+            (j['total_payable_to_drivers'] as num?)?.toDouble() ?? 0,
         generatedAt:
             DateTime.tryParse(j['generated_at']?.toString() ?? '') ??
                 DateTime.now(),

@@ -64,7 +64,7 @@ class AdminReconciliationScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Platform owes drivers (negative float): ${_money(s.totalOwedToDrivers)}',
+                      'Negative float: ${_money(s.totalOwedToDrivers)}  ·  Payouts due: ${_money(s.totalPayableToDrivers)}',
                       style: TextStyle(
                           fontSize: 12, color: cs.onSurfaceVariant),
                     ),
@@ -105,6 +105,26 @@ class AdminReconciliationScreen extends ConsumerWidget {
                     _money(((d['cash_float'] as num?) ?? 0).abs()),
                     style: const TextStyle(
                         fontWeight: FontWeight.w800, color: Color(0xFFEF4444)),
+                  ),
+                ),
+              ),
+              _section(
+                context,
+                title: 'Payouts due',
+                subtitle: 'Earned, minus paid and float — awaiting payout',
+                color: const Color(0xFF16A34A),
+                items: s.driverPayoutsDue,
+                builder: (d) => ListTile(
+                  dense: true,
+                  title: Text(d['name']?.toString() ?? 'Driver',
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: Text((d['has_bank'] == true)
+                      ? 'Bank on file'
+                      : 'No bank details'),
+                  trailing: Text(
+                    _money((d['amount'] as num?) ?? 0),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w800, color: Color(0xFF16A34A)),
                   ),
                 ),
               ),
