@@ -186,21 +186,20 @@ class _RestaurantList extends StatelessWidget {
                     tilePadding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
                     childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
                     expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                    leading: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: isVerified
-                            ? const Color(0xFFFF6B35).withValues(alpha: 0.12)
-                            : const Color(0xFFF59E0B).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        Icons.store_rounded,
-                        color: isVerified
-                            ? AppTheme.primaryColor
-                            : const Color(0xFFF59E0B),
-                        size: 22,
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: (restaurant.imageUrl != null &&
+                                restaurant.imageUrl!.isNotEmpty)
+                            ? Image.network(
+                                restaurant.imageUrl!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    _storeIconBox(isVerified),
+                              )
+                            : _storeIconBox(isVerified),
                       ),
                     ),
                     title: Row(
@@ -2077,3 +2076,17 @@ class _RestDetailItem extends StatelessWidget {
     );
   }
 }
+
+/// Rounded placeholder shown when a restaurant has no logo (or it fails to
+/// load) — the same store icon the list used before logos were added.
+Widget _storeIconBox(bool isVerified) => Container(
+      color: isVerified
+          ? const Color(0xFFFF6B35).withValues(alpha: 0.12)
+          : const Color(0xFFF59E0B).withValues(alpha: 0.12),
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.store_rounded,
+        color: isVerified ? AppTheme.primaryColor : const Color(0xFFF59E0B),
+        size: 22,
+      ),
+    );
