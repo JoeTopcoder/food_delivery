@@ -74,6 +74,21 @@ async function getConfig(key: string, fallback: number): Promise<number> {
   return data ? parseFloat(data.value) : fallback;
 }
 
+async function getConfigStr(key: string): Promise<string | null> {
+  const { data } = await admin.from("app_config").select("value").eq("key", key).maybeSingle();
+  return data ? (data.value as string) : null;
+}
+
+/** True while a platform-wide free-delivery promo is active. */
+async function isFreeDeliveryActive(): Promise<boolean> {
+  const enabled = (await getConfigStr("free_delivery_enabled")) === "true";
+  if (!enabled) return false;
+  const until = await getConfigStr("free_delivery_until");
+  if (!until) return false;
+  const ms = Date.parse(until);
+  return Number.isFinite(ms) && Date.now() < ms;
+}
+
 async function calcRestaurantDeliveryFee(
   restaurant: { latitude: number | null; longitude: number | null; delivery_fee: number | null },
   deliveryLat: number,
@@ -354,6 +369,14 @@ Deno.serve(async (req: Request) => {
     ? round2(Number(studentDelivery.delivery_fee))
     : ((client_delivery_fee != null && client_delivery_fee > 0)
         ? round2(client_delivery_fee) : serverDeliveryFee);
+
+  // Free-delivery promo (server-authoritative): while active, waive the whole
+  // multi-restaurant delivery fee. The split below then zeroes each sub-order's
+  // share, so every sub-order total still adds up.
+  if (totalDeliveryFee > 0 && await isFreeDeliveryActive()) {
+    console.log(`[create-multi-restaurant-order] free-delivery promo: waived ${totalDeliveryFee}`);
+    totalDeliveryFee = 0;
+  }
 
   // The flat fee is still split across sub-orders in proportion to what each
   // would have cost, so every sub-order total keeps adding up.

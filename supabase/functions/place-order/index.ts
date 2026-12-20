@@ -104,6 +104,22 @@ async function getConfig(key: string, fallback: number): Promise<number> {
   return data ? parseFloat(data.value) : fallback;
 }
 
+async function getConfigStr(key: string): Promise<string | null> {
+  const { data } = await admin.from("app_config").select("value").eq("key", key).maybeSingle();
+  return data ? (data.value as string) : null;
+}
+
+/** True while a platform-wide free-delivery promo is active (app_config
+ *  free_delivery_enabled='true' and now < free_delivery_until). */
+async function isFreeDeliveryActive(): Promise<boolean> {
+  const enabled = (await getConfigStr("free_delivery_enabled")) === "true";
+  if (!enabled) return false;
+  const until = await getConfigStr("free_delivery_until");
+  if (!until) return false;
+  const ms = Date.parse(until);
+  return Number.isFinite(ms) && Date.now() < ms;
+}
+
 /** Returns effective tax rate for a delivery location using per-zone settings.
  *  Falls back to global app_config tax_rate when the zone has no override. */
 async function getTaxRateForLocation(
@@ -614,6 +630,21 @@ Deno.serve(async (request) => {
             `trimmed ${over}, total now ${totalAmount}, requestId=${requestId}`,
         );
       }
+    }
+
+    // ── Free-delivery promo (server-authoritative) ─────────────────────────
+    // While the promo is active (app_config free_delivery_enabled + before
+    // free_delivery_until), waive the delivery fee for delivery orders and
+    // lower the total by the same amount. Pickup already has no fee. Tax is
+    // charged on the delivery fee, so it recomputes to 0 below automatically.
+    if (!isPickup && Number.isFinite(deliveryFee) && deliveryFee > 0 &&
+        await isFreeDeliveryActive()) {
+      const waived = round2(deliveryFee);
+      deliveryFee = 0;
+      if (Number.isFinite(totalAmount)) totalAmount = round2(totalAmount - waived);
+      console.log(
+        `[place-order] free-delivery promo: waived ${waived}, total now ${totalAmount}, requestId=${requestId}`,
+      );
     }
 
     // ── Platform service fee cap (server-authoritative) ─────────────────────

@@ -60,6 +60,21 @@ async function getConfig(key: string, fallback: number): Promise<number> {
   return data ? parseFloat(data.value) : fallback;
 }
 
+async function getConfigStr(key: string): Promise<string | null> {
+  const { data } = await admin.from("app_config").select("value").eq("key", key).maybeSingle();
+  return data ? (data.value as string) : null;
+}
+
+/** True while a platform-wide free-delivery promo is active. */
+async function isFreeDeliveryActive(): Promise<boolean> {
+  const enabled = (await getConfigStr("free_delivery_enabled")) === "true";
+  if (!enabled) return false;
+  const until = await getConfigStr("free_delivery_until");
+  if (!until) return false;
+  const ms = Date.parse(until);
+  return Number.isFinite(ms) && Date.now() < ms;
+}
+
 function pointInPolygon(lat: number, lng: number, polygon: Array<{lat: number; lng: number}>): boolean {
   let inside = false;
   const n = polygon.length;
@@ -355,6 +370,15 @@ Deno.serve(async (request) => {
           }, 400);
         }
       }
+    }
+
+    // ── Free-delivery promo (server-authoritative) ─────────────────────────
+    // While active, waive the grocery delivery fee for delivery orders. Done
+    // before totals/subscription so the whole order reflects a 0 fee and no
+    // free-delivery subscription is consumed for an already-free order.
+    if (!isPickup && deliveryFee > 0 && await isFreeDeliveryActive()) {
+      console.log(`[grocery-order] free-delivery promo: waived ${deliveryFee}`);
+      deliveryFee = 0;
     }
 
     // ── 5. Subscription eligibility (consumed atomically after order create) ──
