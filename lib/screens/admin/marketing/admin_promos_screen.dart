@@ -223,6 +223,15 @@ class _PromoCard extends ConsumerWidget {
                 icon: Icons.discount_rounded,
                 color: const Color(0xFF6366F1),
               ),
+              _InfoPill(
+                label: switch (promo.appliesTo) {
+                  'delivery_fee' => 'Delivery fee',
+                  'total' => 'Order total',
+                  _ => 'Subtotal',
+                },
+                icon: Icons.sell_rounded,
+                color: const Color(0xFF0EA5E9),
+              ),
               if (promo.minOrderAmount != null)
                 _InfoPill(
                   label: 'Min ${AppConstants.currencySymbol}${promo.minOrderAmount!.toStringAsFixed(0)}',
@@ -306,6 +315,7 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
   final _perUserCtrl = TextEditingController();
   final _customerEmailCtrl = TextEditingController();
   String _type = 'percentage';
+  String _appliesTo = 'subtotal'; // subtotal | delivery_fee | total
   DateTime? _expiresAt;
   bool _loading = false;
 
@@ -420,6 +430,32 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                // What the discount applies to.
+                DropdownButtonFormField<String>(
+                  initialValue: _appliesTo,
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'subtotal',
+                      child: Text('Food subtotal'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'delivery_fee',
+                      child: Text('Delivery fee'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'total',
+                      child: Text('Order total (subtotal + delivery + tax)'),
+                    ),
+                  ],
+                  onChanged: (v) => setState(() => _appliesTo = v ?? 'subtotal'),
+                  decoration: const InputDecoration(
+                    labelText: 'Discount applies to',
+                    helperText: 'What the code takes off',
+                    prefixIcon: Icon(Icons.sell_rounded),
+                    border: OutlineInputBorder(),
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Row(
@@ -579,6 +615,7 @@ class _CreatePromoSheetState extends ConsumerState<_CreatePromoSheet> {
         perUserLimit: _perUserCtrl.text.trim().isEmpty
             ? null
             : int.tryParse(_perUserCtrl.text.trim()),
+        appliesTo: _appliesTo,
       );
       widget.onSaved();
       if (mounted) Navigator.pop(context);

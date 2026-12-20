@@ -119,6 +119,7 @@ class PromoService {
     DateTime? expiresAt,
     String? targetUserEmail,
     int? perUserLimit,
+    String appliesTo = 'subtotal',
   }) async {
     // Admin writes go through SECURITY DEFINER RPCs (gated by require_admin),
     // matching the rest of the admin app. A direct table insert is blocked by
@@ -133,6 +134,7 @@ class PromoService {
       if (targetUserEmail != null && targetUserEmail.trim().isNotEmpty)
         'p_target_user_email': targetUserEmail.trim(),
       if (perUserLimit != null) 'p_per_user_limit': perUserLimit,
+      'p_applies_to': appliesTo,
     });
   }
 
