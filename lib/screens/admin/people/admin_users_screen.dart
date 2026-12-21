@@ -117,9 +117,44 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) =>
-          _UserDetailsSheet(user: user, onBanToggle: () => _toggleBan(user)),
+      builder: (_) => _UserDetailsSheet(
+        user: user,
+        onBanToggle: () => _toggleBan(user),
+        onMessage: () => _messageUser(user),
+      ),
     );
+  }
+
+  /// Start a chat with a customer. Chat is order-based, so this opens a
+  /// conversation on the customer's most recent order (which they already see
+  /// and can reply to from order tracking/history). Admins are authorised to
+  /// message on any order server-side (send_message_secure).
+  Future<void> _messageUser(user_models.User user) async {
+    try {
+      final row = await SupabaseConfig.client
+          .from('orders')
+          .select('id')
+          .eq('user_id', user.id)
+          .order('created_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+      final orderId = row?['id'] as String?;
+      if (orderId == null) {
+        if (mounted) {
+          AppSnackbar.info(context,
+              '${user.name ?? 'This customer'} has no orders yet, so there\'s no chat to start.');
+        }
+        return;
+      }
+      if (!mounted) return;
+      Navigator.pushNamed(context, '/chat', arguments: {
+        'orderId': orderId,
+        'otherPartyName': user.name ?? user.email ?? 'Customer',
+        'receiverId': user.id,
+      });
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
+    }
   }
 
   Future<void> _toggleBan(user_models.User user) async {
@@ -389,6 +424,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                             : addressMap[user.id],
                         onDetails: () => _showUserDetails(user),
                         onBanToggle: () => _toggleBan(user),
+                        onMessage: () => _messageUser(user),
                         onWalletAdjust: () => AdminWalletAdjustSheet.show(
                           context,
                           userId: user.id,
@@ -582,6 +618,7 @@ class _UserCard extends StatelessWidget {
   final VoidCallback onDetails;
   final VoidCallback onBanToggle;
   final VoidCallback onWalletAdjust;
+  final VoidCallback onMessage;
 
   const _UserCard({
     required this.user,
@@ -592,6 +629,7 @@ class _UserCard extends StatelessWidget {
     required this.onDetails,
     required this.onBanToggle,
     required this.onWalletAdjust,
+    required this.onMessage,
   });
 
   Color get _roleColor {
@@ -791,6 +829,19 @@ class _UserCard extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+
+              // Message button — opens a chat on the customer's latest order.
+              IconButton(
+                icon: const Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  color: Color(0xFF2563EB),
+                  size: 20,
+                ),
+                tooltip: 'Message ${user.name ?? 'user'}',
+                onPressed: onMessage,
+                constraints: const BoxConstraints(),
+                padding: const EdgeInsets.all(8),
               ),
 
               // Call button
@@ -1007,8 +1058,13 @@ class _UserCard extends StatelessWidget {
 class _UserDetailsSheet extends ConsumerWidget {
   final user_models.User user;
   final VoidCallback onBanToggle;
+  final VoidCallback onMessage;
 
-  const _UserDetailsSheet({required this.user, required this.onBanToggle});
+  const _UserDetailsSheet({
+    required this.user,
+    required this.onBanToggle,
+    required this.onMessage,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1185,6 +1241,27 @@ class _UserDetailsSheet extends ConsumerWidget {
           _UserCardsAndTopups(userId: user.id),
 
           const SizedBox(height: 20),
+
+          // Message the customer (opens a chat on their latest order).
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(context);
+                onMessage();
+              },
+              icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+              label: const Text('Message Customer'),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2563EB),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
 
           // Wallet actions
           Row(
