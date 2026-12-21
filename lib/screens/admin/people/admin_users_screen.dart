@@ -2127,7 +2127,10 @@ class _UserCardsAndTopups extends StatelessWidget {
     final d = raw == null ? null : DateTime.tryParse(raw)?.toLocal();
     if (d == null) return '';
     const m = ['', 'Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    return '${m[d.month]} ${d.day}, ${d.year}';
+    final h12 = d.hour % 12 == 0 ? 12 : d.hour % 12;
+    final mm = d.minute.toString().padLeft(2, '0');
+    final ampm = d.hour < 12 ? 'AM' : 'PM';
+    return '${m[d.month]} ${d.day}, ${d.year} · $h12:$mm $ampm';
   }
 
   @override
@@ -2230,14 +2233,24 @@ class _UserCardsAndTopups extends StatelessWidget {
                 }),
 
               const SizedBox(height: 14),
-              const Text('Card Top-ups',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF6B7280))),
+              Text('Card Top-ups${topups.isEmpty ? '' : ' (${topups.length})'}',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF6B7280))),
               const SizedBox(height: 8),
               ...chargeRows(topups, 'No card top-ups yet.'),
 
               const SizedBox(height: 14),
-              const Text('Card Verifications',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF6B7280))),
+              // How many times a verification charge was attempted + the total
+              // amount entered across those attempts.
+              Builder(builder: (_) {
+                final n = verifications.length;
+                final totalAmt = verifications.fold<double>(
+                    0, (s, v) => s + (((v as Map)['amount'] as num?)?.toDouble() ?? 0));
+                final suffix = n == 0
+                    ? ''
+                    : ' ($n time${n == 1 ? '' : 's'} · $sym${totalAmt.toStringAsFixed(2)} total)';
+                return Text('Card Verifications$suffix',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF6B7280)));
+              }),
               const SizedBox(height: 8),
               ...chargeRows(verifications, 'No card verifications yet.'),
             ],
