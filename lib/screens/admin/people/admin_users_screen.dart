@@ -72,7 +72,9 @@ final customerDeliveryAddressesProvider = FutureProvider.autoDispose
 /// unknown/empty level so it can be dropped in beside a name unconditionally.
 class StripeRiskBadge extends StatelessWidget {
   final String? level;
-  const StripeRiskBadge({super.key, required this.level});
+  /// Icon-only (no text) — used in the tight list row so it can't overflow.
+  final bool compact;
+  const StripeRiskBadge({super.key, required this.level, this.compact = false});
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +86,19 @@ class StripeRiskBadge extends StatelessWidget {
       _ => (const Color(0xFF9CA3AF), ''),
     };
     if (label.isEmpty) return const SizedBox.shrink();
+    if (compact) {
+      return Tooltip(
+        message: 'Stripe risk: $label',
+        child: Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: c.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Icon(Icons.shield_rounded, size: 13, color: c),
+        ),
+      );
+    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
@@ -778,7 +793,7 @@ class _UserCard extends StatelessWidget {
                         ),
                         if (riskLevel != null) ...[
                           const SizedBox(width: 6),
-                          StripeRiskBadge(level: riskLevel),
+                          StripeRiskBadge(level: riskLevel, compact: true),
                         ],
                         const SizedBox(width: 6),
                         _badge(
