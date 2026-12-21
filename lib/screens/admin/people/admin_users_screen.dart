@@ -32,6 +32,42 @@ final userRiskLevelsProvider =
   return map;
 });
 
+/// Distinct delivery addresses the customer's ORDERS were actually sent to
+/// (separate from their saved addresses — an order may have gone somewhere not
+/// saved). Deduped by address text, with how many orders went there and when
+/// it was last used. Most-used first.
+final customerDeliveryAddressesProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, userId) async {
+  final rows = await SupabaseConfig.client
+      .from('orders')
+      .select('delivery_address, delivery_latitude, delivery_longitude, created_at')
+      .eq('user_id', userId)
+      .not('delivery_address', 'is', null)
+      .order('created_at', ascending: false)
+      .limit(200);
+  final map = <String, Map<String, dynamic>>{};
+  for (final r in (rows as List)) {
+    final addr = (r['delivery_address'] as String?)?.trim() ?? '';
+    if (addr.isEmpty) continue;
+    final key = addr.toLowerCase();
+    final existing = map[key];
+    if (existing == null) {
+      map[key] = {
+        'address': addr,
+        'latitude': r['delivery_latitude'],
+        'longitude': r['delivery_longitude'],
+        'count': 1,
+        'last': r['created_at'],
+      };
+    } else {
+      existing['count'] = (existing['count'] as int) + 1;
+    }
+  }
+  final list = map.values.toList()
+    ..sort((a, b) => (b['count'] as int).compareTo(a['count'] as int));
+  return list;
+});
+
 /// Small coloured chip for a Stripe risk level. Returns an empty box for an
 /// unknown/empty level so it can be dropped in beside a name unconditionally.
 class StripeRiskBadge extends StatelessWidget {
@@ -1223,6 +1259,11 @@ class _UserDetailsSheet extends ConsumerWidget {
           // Saved delivery addresses (full text + navigate-to-maps).
           _CustomerAddresses(userId: user.id),
 
+          const SizedBox(height: 12),
+          // Where the customer's ORDERS were actually delivered (may differ
+          // from their saved addresses).
+          _CustomerDeliveryAddresses(userId: user.id),
+
           const SizedBox(height: 8),
           // Wallet balance + order history summary
           _CustomerActivity(userId: user.id),
@@ -1784,6 +1825,121 @@ class _CustomerAddresses extends ConsumerWidget {
                               minWidth: 36, minHeight: 36),
                           icon: const Icon(Icons.directions_rounded,
                               size: 20, color: Color(0xFF2563EB)),
+                          onPressed: (addr.isEmpty && !hasCoords)
+                              ? null
+                              : () => _openInMaps(context, a),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Addresses the customer's ORDERS were delivered to (from order history),
+/// deduped with an order count each — so an admin can see where this person
+/// actually receives deliveries, even addresses they never saved.
+class _CustomerDeliveryAddresses extends ConsumerWidget {
+  final String userId;
+  const _CustomerDeliveryAddresses({required this.userId});
+
+  Future<void> _openInMaps(
+      BuildContext context, Map<String, dynamic> a) async {
+    final lat = (a['latitude'] as num?)?.toDouble();
+    final lng = (a['longitude'] as num?)?.toDouble();
+    final addr = (a['address'] as String?)?.trim() ?? '';
+    final dest = (lat != null && lng != null && !(lat == 0 && lng == 0))
+        ? '$lat,$lng'
+        : Uri.encodeComponent(addr);
+    if (dest.isEmpty) return;
+    final uri =
+        Uri.parse('https://www.google.com/maps/search/?api=1&query=$dest');
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (context.mounted) AppSnackbar.error(context, 'Could not open maps');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(customerDeliveryAddressesProvider(userId));
+    return async.when(
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (addresses) {
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(12),
+            border:
+                Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.local_shipping_outlined,
+                      size: 16, color: Color(0xFF10B981)),
+                  const SizedBox(width: 6),
+                  const Text('Delivered-to Addresses',
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  const Spacer(),
+                  if (addresses.isNotEmpty)
+                    Text('${addresses.length}',
+                        style:
+                            TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (addresses.isEmpty)
+                Text('No delivered orders yet',
+                    style:
+                        TextStyle(fontSize: 12.5, color: Colors.grey.shade600))
+              else
+                ...addresses.map((a) {
+                  final addr = (a['address'] as String?)?.trim() ?? '';
+                  final count = (a['count'] as int?) ?? 1;
+                  final hasCoords = (a['latitude'] as num?) != null &&
+                      (a['longitude'] as num?) != null;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(addr.isEmpty ? '(no address text)' : addr,
+                                  style: const TextStyle(fontSize: 12.5)),
+                              Text(
+                                  '$count order${count == 1 ? '' : 's'} delivered here',
+                                  style: const TextStyle(
+                                      fontSize: 10.5, color: Color(0xFF9CA3AF))),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          tooltip: hasCoords
+                              ? 'Open in maps'
+                              : 'Search address in maps',
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                              minWidth: 36, minHeight: 36),
+                          icon: const Icon(Icons.directions_rounded,
+                              size: 20, color: Color(0xFF10B981)),
                           onPressed: (addr.isEmpty && !hasCoords)
                               ? null
                               : () => _openInMaps(context, a),
@@ -2401,17 +2557,35 @@ class _UserCardsAndTopups extends StatelessWidget {
                 ...cards.map((c) {
                   final m = c as Map;
                   final status = (m['status'] ?? '').toString();
+                  final attempts = (m['attempts'] as num?)?.toInt() ?? 0;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 6),
-                    child: Row(children: [
-                      const Icon(Icons.credit_card_rounded, size: 18, color: Color(0xFF6B7280)),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(
-                        '${(m['brand'] ?? 'Card').toString().toUpperCase()} •••• ${m['last4'] ?? '----'}'
-                        '${m['is_default'] == true ? '  ★' : ''}',
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                      badge(status),
-                    ]),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(Icons.credit_card_rounded, size: 18, color: Color(0xFF6B7280)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${(m['brand'] ?? 'Card').toString().toUpperCase()} •••• ${m['last4'] ?? '----'}'
+                                '${m['is_default'] == true ? '  ★' : ''}',
+                                style: const TextStyle(
+                                    fontSize: 13, fontWeight: FontWeight.w600)),
+                              Text(
+                                attempts == 0
+                                    ? 'Verified on first try'
+                                    : '$attempts verification attempt${attempts == 1 ? '' : 's'}',
+                                style: const TextStyle(
+                                    fontSize: 10.5, color: Color(0xFF9CA3AF))),
+                            ],
+                          ),
+                        ),
+                        badge(status),
+                      ],
+                    ),
                   );
                 }),
 
