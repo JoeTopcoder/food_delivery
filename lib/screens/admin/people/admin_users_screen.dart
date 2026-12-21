@@ -14,6 +14,56 @@ import '../finance/admin_wallet_adjust_sheet.dart';
 import '../finance/admin_wallet_history_screen.dart';
 import '../../../config/supabase_config.dart';
 
+/// userId → Stripe Radar risk level ('normal' | 'elevated' | 'highest'),
+/// stored on users by the stripe-payment / sync-stripe-risk functions. Only
+/// users with a recorded risk level appear in the map.
+final userRiskLevelsProvider =
+    FutureProvider.autoDispose<Map<String, String>>((ref) async {
+  final rows = await SupabaseConfig.client
+      .from('users')
+      .select('id, stripe_risk_level')
+      .not('stripe_risk_level', 'is', null);
+  final map = <String, String>{};
+  for (final r in (rows as List)) {
+    final id = r['id'] as String?;
+    final lvl = (r['stripe_risk_level'] as String?)?.trim();
+    if (id != null && lvl != null && lvl.isNotEmpty) map[id] = lvl;
+  }
+  return map;
+});
+
+/// Small coloured chip for a Stripe risk level. Returns an empty box for an
+/// unknown/empty level so it can be dropped in beside a name unconditionally.
+class StripeRiskBadge extends StatelessWidget {
+  final String? level;
+  const StripeRiskBadge({super.key, required this.level});
+
+  @override
+  Widget build(BuildContext context) {
+    final l = (level ?? '').toLowerCase();
+    final (Color c, String label) = switch (l) {
+      'highest' => (const Color(0xFFEF4444), 'High risk'),
+      'elevated' => (const Color(0xFFF59E0B), 'Elevated'),
+      'normal' => (const Color(0xFF10B981), 'Normal'),
+      _ => (const Color(0xFF9CA3AF), ''),
+    };
+    if (label.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.shield_rounded, size: 11, color: c),
+        const SizedBox(width: 3),
+        Text(label,
+            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: c)),
+      ]),
+    );
+  }
+}
+
 class AdminUsersScreen extends ConsumerStatefulWidget {
   const AdminUsersScreen({super.key});
 
@@ -40,6 +90,26 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     ref.invalidate(platformBreakdownProvider);
     ref.invalidate(usersWithCardsProvider);
     ref.invalidate(usersWithCartsProvider);
+    ref.invalidate(userRiskLevelsProvider);
+  }
+
+  /// Pull the latest Stripe Radar risk level for every user with a Stripe
+  /// customer (backfill), then refresh the list badges.
+  Future<void> _syncStripeRisk() async {
+    AppSnackbar.info(context, 'Syncing Stripe risk levels…');
+    try {
+      final res = await SupabaseConfig.client.functions
+          .invoke('sync-stripe-risk', body: {'all': true});
+      final data = res.data is Map ? res.data as Map : const {};
+      final updated = (data['updated'] as num?)?.toInt() ?? 0;
+      ref.invalidate(userRiskLevelsProvider);
+      if (mounted) {
+        AppSnackbar.success(
+            context, 'Stripe risk synced — $updated user(s) updated.');
+      }
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
+    }
   }
 
   void _showUserDetails(user_models.User user) {
@@ -139,6 +209,13 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
         backgroundColor: AppTheme.primaryColor,
         foregroundColor: Colors.white,
         elevation: 0,
+        actions: [
+          IconButton(
+            tooltip: 'Sync Stripe risk levels',
+            icon: const Icon(Icons.shield_rounded),
+            onPressed: _syncStripeRisk,
+          ),
+        ],
       ),
       body: Column(
         children: [
@@ -287,6 +364,9 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                   final cards = ref.watch(usersWithCardsProvider).valueOrNull;
                   final cartUsers =
                       ref.watch(usersWithCartsProvider).valueOrNull;
+                  final riskMap =
+                      ref.watch(userRiskLevelsProvider).valueOrNull ??
+                          const <String, String>{};
                   return ListView.builder(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     itemCount: users.length,
@@ -302,6 +382,7 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
                       return _UserCard(
                         user: user,
                         cardStatus: cardStatus,
+                        riskLevel: riskMap[user.id],
                         hasCart: cartUsers?.contains(user.id) ?? false,
                         address: user.address?.trim().isNotEmpty == true
                             ? user.address
@@ -494,6 +575,8 @@ class _UserCard extends StatelessWidget {
   /// 'verified' (has a usable card), 'unverified' (card added but not verified),
   /// 'none' (no card on file), or null while the card data is still loading.
   final String? cardStatus;
+  /// Stripe Radar risk level ('normal'|'elevated'|'highest') or null if unknown.
+  final String? riskLevel;
   /// Whether the customer has items sitting in a server-synced cart right now.
   final bool hasCart;
   final VoidCallback onDetails;
@@ -504,6 +587,7 @@ class _UserCard extends StatelessWidget {
     required this.user,
     this.address,
     this.cardStatus,
+    this.riskLevel,
     this.hasCart = false,
     required this.onDetails,
     required this.onBanToggle,
@@ -618,6 +702,10 @@ class _UserCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (riskLevel != null) ...[
+                          const SizedBox(width: 6),
+                          StripeRiskBadge(level: riskLevel),
+                        ],
                         const SizedBox(width: 6),
                         _badge(
                           isActive ? 'Active' : 'Banned',
@@ -994,13 +1082,31 @@ class _UserDetailsSheet extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      user.name ?? 'No name',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 18,
-                        color: Theme.of(context).colorScheme.onSurface,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            user.name ?? 'No name',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                              color: Theme.of(context).colorScheme.onSurface,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Builder(builder: (_) {
+                          final risk = ref
+                                  .watch(userRiskLevelsProvider)
+                                  .valueOrNull?[user.id];
+                          if (risk == null) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: StripeRiskBadge(level: risk),
+                          );
+                        }),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Row(

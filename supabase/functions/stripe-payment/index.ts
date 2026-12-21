@@ -331,11 +331,14 @@ Deno.serve(async (request) => {
     }
 
     try {
-      // Retrieve PaymentIntent from Stripe to verify status
+      // Retrieve PaymentIntent from Stripe to verify status. Expand the latest
+      // charge so we can read Stripe Radar's risk assessment (outcome.risk_level
+      // / risk_score) and store it on the user for the admin User Management
+      // screen.
       const response = await fetch(
         `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(
           paymentIntentId
-        )}`,
+        )}?expand[]=latest_charge`,
         {
           method: "GET",
           headers: {
@@ -352,6 +355,21 @@ Deno.serve(async (request) => {
       const piStatus = pi.status as string;
       const isSucceeded =
         piStatus === "succeeded" || piStatus === "requires_capture";
+
+      // Capture the card's risk level (best-effort; never blocks the payment).
+      try {
+        const charge = pi.latest_charge as Record<string, unknown> | null | undefined;
+        const outcome = charge?.outcome as Record<string, unknown> | null | undefined;
+        const riskLevel = (outcome?.risk_level as string | undefined) ?? null;
+        const riskScore = (outcome?.risk_score as number | undefined) ?? null;
+        if (riskLevel !== null || riskScore !== null) {
+          await adminClient.from("users").update({
+            stripe_risk_level: riskLevel,
+            stripe_risk_score: riskScore,
+            stripe_risk_updated_at: new Date().toISOString(),
+          }).eq("id", userData.user.id);
+        }
+      } catch (_) { /* risk capture is non-critical */ }
 
       if (isSucceeded && orderId && txnType === "order") {
         // Update payment record
