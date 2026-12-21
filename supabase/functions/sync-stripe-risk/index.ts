@@ -63,32 +63,32 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   if (!STRIPE_SECRET_KEY) return json({ error: "Stripe not configured" }, 500);
 
-  const authHeader = request.headers.get("Authorization");
-  if (!authHeader) return json({ error: "Missing authorization header." }, 401);
-  const token = authHeader.replace(/^Bearer\s+/i, "");
-
+  const token = (request.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey);
-
-  // Allow a service-role bearer (for a one-off backfill) OR an admin user JWT.
-  let authorized = token === supabaseServiceRoleKey;
-  if (!authorized) {
-    let callerId: string;
-    try {
-      callerId = JSON.parse(atob(token.split(".")[1])).sub as string;
-      if (!callerId) throw new Error("no sub");
-    } catch {
-      return json({ error: "Invalid token." }, 401);
-    }
-    const { data: caller } = await adminClient
-      .from("users").select("role").eq("id", callerId).maybeSingle();
-    authorized = caller?.role === "admin";
-  }
-  if (!authorized) return json({ error: "Forbidden: admin only" }, 403);
 
   let body: Record<string, unknown> = {};
   try { body = await request.json(); } catch { /* empty body = all */ }
 
   const oneUser = String(body.user_id ?? "").trim();
+
+  // The whole-base backfill (all users) is cron-friendly: it returns only a
+  // count and never user data, so it needs no privileged caller — the daily
+  // cron hits it with the publishable key, same as other daily jobs. Looking up
+  // a SINGLE user still requires an admin JWT (or the service role), since that
+  // is only ever an interactive admin action.
+  if (oneUser) {
+    let authorized = token === supabaseServiceRoleKey;
+    if (!authorized) {
+      let callerId = "";
+      try { callerId = JSON.parse(atob(token.split(".")[1])).sub as string; } catch { /* */ }
+      if (callerId) {
+        const { data: caller } = await adminClient
+          .from("users").select("role").eq("id", callerId).maybeSingle();
+        authorized = caller?.role === "admin";
+      }
+    }
+    if (!authorized) return json({ error: "Forbidden: admin only" }, 403);
+  }
 
   // Build the target list of (id, stripe_customer_id).
   let targets: Array<{ id: string; stripe_customer_id: string }> = [];
