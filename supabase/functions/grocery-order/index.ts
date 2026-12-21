@@ -161,9 +161,18 @@ Deno.serve(async (request) => {
   // Blocked customers cannot place orders (admin_block_customer sets is_active=false).
   {
     const { data: u } = await admin
-      .from("users").select("is_active").eq("id", userId).maybeSingle();
+      .from("users").select("is_active, stripe_risk_level").eq("id", userId).maybeSingle();
     if (u && u.is_active === false) {
       return json({ error: "Your account has been suspended. Please contact support." }, 403);
+    }
+    // Fraud protection: a 'highest'-risk customer must prepay — block cash on
+    // delivery (same rule as place-order). Invisible to everyone else.
+    const payIsCash = !["stripe", "card", "wallet"].includes(paymentMethod);
+    if ((u?.stripe_risk_level as string | undefined) === "highest" && payIsCash) {
+      return json({
+        error: "Cash on delivery isn't available for this order. Please pay by card to continue.",
+        code: "CASH_NOT_ALLOWED",
+      }, 403);
     }
   }
 

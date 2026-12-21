@@ -266,6 +266,18 @@ Deno.serve(async (request) => {
         params["metadata[customer_name]"] = name;
       }
 
+      // Fraud protection: for a customer Stripe Radar has flagged 'highest'
+      // risk, force 3-D Secure on this (customer-present) charge. The bank
+      // authentication step shifts chargeback liability to the issuer. Invisible
+      // to everyone else; only this charge, only for high-risk customers.
+      try {
+        const { data: ru } = await adminClient
+          .from("users").select("stripe_risk_level").eq("id", userData.user.id).maybeSingle();
+        if ((ru?.stripe_risk_level as string | undefined) === "highest") {
+          params["payment_method_options[card][request_three_d_secure]"] = "any";
+        }
+      } catch (_) { /* risk lookup is best-effort; never blocks payment */ }
+
       const paymentIntent = await stripeRequest("/payment_intents", params);
 
       if (paymentIntent.error) {

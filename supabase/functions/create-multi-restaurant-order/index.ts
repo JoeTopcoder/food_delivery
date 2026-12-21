@@ -236,6 +236,19 @@ Deno.serve(async (req: Request) => {
   const isCard   = payment_method === "stripe" || payment_method === "card";
   const isWallet = payment_method === "wallet";
 
+  // Fraud protection: a 'highest'-risk customer must prepay — block cash on
+  // delivery (same rule as place-order). Invisible to everyone else.
+  if (!isCard && !isWallet) {
+    const { data: ru } = await admin
+      .from("users").select("stripe_risk_level").eq("id", customer_id).maybeSingle();
+    if ((ru?.stripe_risk_level as string | undefined) === "highest") {
+      return json({
+        error: "Cash on delivery isn't available for this order. Please pay by card to continue.",
+        code: "CASH_NOT_ALLOWED",
+      }, 403);
+    }
+  }
+
   // ── Load config ───────────────────────────────────────────────────────────
   const extraStopFeeConfig    = await getConfig("extra_stop_fee", 2.0);
   const defaultCommissionRate = await getConfig("default_commission_rate", 0.15);

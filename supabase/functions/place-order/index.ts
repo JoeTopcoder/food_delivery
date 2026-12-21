@@ -266,12 +266,25 @@ Deno.serve(async (request) => {
   // A per-customer cash_disabled flag additionally blocks cash-on-delivery.
   {
     const { data: u } = await admin
-      .from("users").select("is_active, cash_disabled").eq("id", userId).maybeSingle();
+      .from("users").select("is_active, cash_disabled, stripe_risk_level").eq("id", userId).maybeSingle();
     if (u && u.is_active === false) {
       return json({
         error:
           "Your account is currently on hold, so you can't place an order right now. Please reach out to us at sales@thehotbite.com and we'll be happy to help you get back ordering.",
         code: "ACCOUNT_SUSPENDED",
+        request_id: requestId,
+      }, 403);
+    }
+    // Fraud protection: a customer flagged 'highest' risk by Stripe Radar must
+    // PREPAY (card/wallet) — cash on delivery is blocked so we're never out of
+    // pocket for food + delivery on a fraudulent order. Invisible to everyone
+    // else; mirrors the per-customer cash_disabled rule below.
+    const highRisk = (u?.stripe_risk_level as string | undefined) === "highest";
+    if (highRisk && payIsCash) {
+      return json({
+        error:
+          "Cash on delivery isn't available for this order. Please pay by card to continue.",
+        code: "CASH_NOT_ALLOWED",
         request_id: requestId,
       }, 403);
     }
