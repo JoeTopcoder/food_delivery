@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../models/catalog/restaurant_model.dart';
 import '../../providers/auth_user/auth_provider.dart';
 import '../../providers/auth_user/user_provider.dart';
@@ -9,6 +10,7 @@ import 'pages/web_customer_home_page.dart';
 import 'pages/web_customer_orders_page.dart';
 import 'pages/web_customer_cart_page.dart';
 import 'pages/web_customer_wallet_page.dart';
+import 'pages/web_customer_cards_page.dart';
 import 'pages/web_customer_favorites_page.dart';
 import 'pages/web_customer_addresses_page.dart';
 import 'pages/web_customer_loyalty_page.dart';
@@ -17,12 +19,15 @@ import 'pages/web_customer_profile_page.dart';
 import 'pages/web_customer_restaurant_page.dart';
 import 'pages/web_customer_checkout_page.dart';
 import 'web_landing_page.dart';
+import '../../flight/flight_module.dart';
 
 enum _CustomerPage {
   home,
+  flights,
   orders,
   cart,
   wallet,
+  cards,
   favorites,
   addresses,
   loyalty,
@@ -45,6 +50,27 @@ class _CustomerWebAppState extends ConsumerState<CustomerWebApp> {
   bool _showCheckout = false;
   bool _showingLanding = true;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    // If a social-login redirect (Google/Apple) came back with an error — e.g.
+    // the provider/redirect isn't configured — surface it instead of silently
+    // dropping the user on the landing page. Supabase/OAuth put the error in the
+    // query string or the URL fragment.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final q = Uri.base.queryParameters;
+      String? err = q['error_description'] ?? q['error'];
+      if (err == null && Uri.base.fragment.contains('error')) {
+        final frag = Uri.splitQueryString(Uri.base.fragment);
+        err = frag['error_description'] ?? frag['error'];
+      }
+      if (err != null && err.isNotEmpty) {
+        AppSnackbar.error(context, 'Sign-in failed: ${err.replaceAll('+', ' ')}');
+      }
+    });
+  }
 
   void _openRestaurant(Restaurant r) => setState(() { _selectedRestaurant = r; _showCheckout = false; _showingLanding = false; });
   void _closeRestaurant()            => setState(() { _selectedRestaurant = null; });
@@ -87,6 +113,7 @@ class _CustomerWebAppState extends ConsumerState<CustomerWebApp> {
     }
     return switch (_currentPage) {
       _CustomerPage.home          => WebCustomerHomePage(onRestaurantTapped: _openRestaurant),
+      _CustomerPage.flights       => const FlightModule(),
       _CustomerPage.orders        => const WebCustomerOrdersPage(),
       _CustomerPage.cart          => WebCustomerCartPage(
           onCheckout: isGuest
@@ -94,6 +121,7 @@ class _CustomerWebAppState extends ConsumerState<CustomerWebApp> {
             : () => setState(() => _showCheckout = true),
         ),
       _CustomerPage.wallet        => const WebCustomerWalletPage(),
+      _CustomerPage.cards         => const WebCustomerCardsPage(),
       _CustomerPage.favorites     => WebCustomerFavoritesPage(onRestaurantTapped: _openRestaurant),
       _CustomerPage.addresses     => const WebCustomerAddressesPage(),
       _CustomerPage.loyalty       => const WebCustomerLoyaltyPage(),
@@ -114,7 +142,7 @@ class _CustomerWebAppState extends ConsumerState<CustomerWebApp> {
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFFF6B35),
+              backgroundColor: const Color(0xFF155EEF),
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
             ),
@@ -244,15 +272,11 @@ class _TopBar extends StatelessWidget {
           GestureDetector(
             onTap: onMenuTap,
             child: Row(children: [
-              Container(
-                width: 32, height: 32,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8C5A)]),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.fastfood_rounded, color: Colors.white, size: 18),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset('assets/images/hotbite_logo.png', width: 32, height: 32, fit: BoxFit.cover),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               const Text('HotBite', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF1E293B), letterSpacing: -0.5)),
             ]),
           ),
@@ -384,7 +408,7 @@ class _UserMenuState extends State<_UserMenu> {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           CircleAvatar(
             radius: 14,
-            backgroundColor: const Color(0xFFFF6B35),
+            backgroundColor: const Color(0xFF155EEF),
             child: Text(initials, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
           ),
           if (!widget.compact) ...[
@@ -422,9 +446,11 @@ class _NavDrawer extends StatelessWidget {
 
   static const _items = [
     (icon: Icons.home_rounded,                   label: 'Home',          page: _CustomerPage.home),
+    (icon: Icons.flight_takeoff_rounded,         label: 'Flights',       page: _CustomerPage.flights),
     (icon: Icons.receipt_long_rounded,           label: 'My Orders',     page: _CustomerPage.orders),
     (icon: Icons.shopping_cart_rounded,          label: 'Cart',          page: _CustomerPage.cart),
     (icon: Icons.account_balance_wallet_rounded, label: 'Wallet',        page: _CustomerPage.wallet),
+    (icon: Icons.credit_card_rounded,            label: 'Payment Cards', page: _CustomerPage.cards),
     (icon: Icons.favorite_rounded,               label: 'Favorites',     page: _CustomerPage.favorites),
     (icon: Icons.location_on_rounded,            label: 'Addresses',     page: _CustomerPage.addresses),
     (icon: Icons.loyalty_rounded,                label: 'Loyalty',       page: _CustomerPage.loyalty),
@@ -436,20 +462,16 @@ class _NavDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     return Drawer(
       width: 260,
-      backgroundColor: const Color(0xFF0D2137),
+      backgroundColor: const Color(0xFF0B1220),
       child: Column(children: [
         // Header
         SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
             child: Row(children: [
-              Container(
-                width: 40, height: 40,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8C5A)]),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.fastfood_rounded, color: Colors.white, size: 22),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset('assets/images/hotbite_logo.png', width: 40, height: 40, fit: BoxFit.cover),
               ),
               const SizedBox(width: 12),
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -466,9 +488,9 @@ class _NavDrawer extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFFF6B35).withValues(alpha: 0.15),
+                color: const Color(0xFF155EEF).withValues(alpha: 0.15),
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFF6B35).withValues(alpha: 0.3)),
+                border: Border.all(color: const Color(0xFF155EEF).withValues(alpha: 0.3)),
               ),
               child: Row(children: [
                 Expanded(
@@ -476,7 +498,7 @@ class _NavDrawer extends StatelessWidget {
                     onTap: onSignIn,
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(color: const Color(0xFFFF6B35), borderRadius: BorderRadius.circular(8)),
+                      decoration: BoxDecoration(color: const Color(0xFF155EEF), borderRadius: BorderRadius.circular(8)),
                       child: const Center(child: Text('Log in', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700))),
                     ),
                   ),
@@ -513,9 +535,9 @@ class _NavDrawer extends StatelessWidget {
                 dense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                tileColor: isSelected ? const Color(0xFFFF6B35).withValues(alpha: 0.15) : null,
+                tileColor: isSelected ? const Color(0xFF155EEF).withValues(alpha: 0.15) : null,
                 leading: Icon(item.icon, size: 20,
-                    color: isLocked ? Colors.white24 : isSelected ? const Color(0xFFFF6B35) : Colors.white54),
+                    color: isLocked ? Colors.white24 : isSelected ? const Color(0xFF155EEF) : Colors.white54),
                 title: Text(item.label,
                     style: TextStyle(
                         color: isLocked ? Colors.white24 : isSelected ? Colors.white : Colors.white70,
@@ -566,7 +588,7 @@ class _AuthRequiredPage extends StatelessWidget {
           Container(
             width: 72, height: 72,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8C5A)]),
+              gradient: const LinearGradient(colors: [Color(0xFF155EEF), Color(0xFF4C7DF5)]),
               borderRadius: BorderRadius.circular(20),
             ),
             child: const Icon(Icons.lock_outline_rounded, color: Colors.white, size: 36),
@@ -667,6 +689,24 @@ class _AuthDialogState extends ConsumerState<_AuthDialog> {
     }
   }
 
+  /// Web OAuth via Supabase redirect flow. The browser leaves to the provider
+  /// and returns to this origin; the app's auth-state listener then restores the
+  /// session and routes to home. Mobile keeps its native SDK sign-in untouched.
+  Future<void> _oauth(OAuthProvider provider) async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      await Supabase.instance.client.auth.signInWithOAuth(
+        provider,
+        // Come back to the page we're on (the customer web app origin).
+        redirectTo: Uri.base.origin,
+      );
+      // signInWithOAuth returns once the redirect is launched; the page will
+      // navigate away, so nothing else to do here.
+    } catch (e) {
+      if (mounted) setState(() { _loading = false; _error = friendlyError(e); });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Dialog(
@@ -677,13 +717,9 @@ class _AuthDialogState extends ConsumerState<_AuthDialog> {
           padding: const EdgeInsets.all(28),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Container(
-                width: 40, height: 40,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8C5A)]),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.fastfood_rounded, color: Colors.white, size: 20),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image.asset('assets/images/hotbite_logo.png', width: 40, height: 40, fit: BoxFit.cover),
               ),
               const SizedBox(width: 12),
               Expanded(child: Text(_isSignUp ? 'Create Account' : 'Welcome Back',
@@ -733,6 +769,31 @@ class _AuthDialogState extends ConsumerState<_AuthDialog> {
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
               ),
             ),
+            const SizedBox(height: 16),
+
+            // Divider
+            Row(children: const [
+              Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+              Padding(padding: EdgeInsets.symmetric(horizontal: 10), child: Text('or', style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)))),
+              Expanded(child: Divider(color: Color(0xFFE2E8F0))),
+            ]),
+            const SizedBox(height: 14),
+
+            // Social sign-in (Supabase OAuth redirect)
+            _socialButton(
+              label: 'Continue with Google',
+              icon: Icons.g_mobiledata_rounded,
+              iconColor: const Color(0xFFEA4335),
+              onTap: _loading ? null : () => _oauth(OAuthProvider.google),
+            ),
+            const SizedBox(height: 10),
+            _socialButton(
+              label: 'Continue with Apple',
+              icon: Icons.apple_rounded,
+              iconColor: const Color(0xFF111827),
+              onTap: _loading ? null : () => _oauth(OAuthProvider.apple),
+            ),
+
             const SizedBox(height: 14),
             Center(
               child: GestureDetector(
@@ -743,7 +804,7 @@ class _AuthDialogState extends ConsumerState<_AuthDialog> {
                     TextSpan(text: _isSignUp ? 'Already have an account? ' : "Don't have an account? "),
                     TextSpan(
                       text: _isSignUp ? 'Log In' : 'Sign up',
-                      style: const TextStyle(color: Color(0xFFFF6B35), fontWeight: FontWeight.w600),
+                      style: const TextStyle(color: Color(0xFF155EEF), fontWeight: FontWeight.w600),
                     ),
                   ],
                 )),
@@ -751,6 +812,26 @@ class _AuthDialogState extends ConsumerState<_AuthDialog> {
             ),
           ]),
         ),
+      ),
+    );
+  }
+
+  Widget _socialButton({required String label, required IconData icon, required Color iconColor, required VoidCallback? onTap}) {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: const Color(0xFF1E293B),
+          side: const BorderSide(color: Color(0xFFE2E8F0)),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, size: 22, color: iconColor),
+          const SizedBox(width: 10),
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Color(0xFF334155))),
+        ]),
       ),
     );
   }

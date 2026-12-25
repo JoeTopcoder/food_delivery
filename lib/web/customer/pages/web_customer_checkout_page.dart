@@ -9,8 +9,14 @@ import '../../../providers/auth_user/address_provider.dart';
 import '../../../providers/auth_user/auth_provider.dart';
 import '../../../providers/auth_user/user_provider.dart';
 import '../../../providers/money/wallet_provider.dart';
+import '../../../providers/money/payment_provider.dart';
+import '../../../providers/platform/feature_providers.dart';
+import '../../../providers/delivery/delivery_region_provider.dart';
+import '../../../providers/rewards/loyalty_provider.dart';
+import '../../../models/money/saved_card_model.dart';
 import '../../../utils/app_feedback_widgets.dart';
 import '../../../utils/friendly_error.dart';
+import 'web_customer_cards_page.dart';
 
 class WebCustomerCheckoutPage extends ConsumerStatefulWidget {
   final VoidCallback onBack;
@@ -29,22 +35,134 @@ class WebCustomerCheckoutPage extends ConsumerStatefulWidget {
 class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPage> {
   String _paymentMethod = 'cash';
   String? _selectedAddressId;
-  final _addressCtrl = TextEditingController();
-  final _notesCtrl   = TextEditingController();
-  final _promoCtrl   = TextEditingController();
+  String? _selectedCardId; // verified saved card chosen for 'stripe' payment
+  final _addressCtrl   = TextEditingController();
+  final _notesCtrl     = TextEditingController();
+  final _promoCtrl     = TextEditingController();
+  final _customTipCtrl = TextEditingController();
   double _tip = 0;
   bool _placingOrder = false;
   bool _promoApplied = false;
   String? _promoError;
+  bool _contactless = false;
+  DateTime? _scheduledFor;
+  bool _priorityDelivery = false;
+  bool _isPickup = false;
 
-  static const _tipOptions = [0.0, 1.0, 2.0, 5.0];
+  List<double> get _presetTips => AppConstants.presetTips;
 
   @override
   void dispose() {
     _addressCtrl.dispose();
     _notesCtrl.dispose();
     _promoCtrl.dispose();
+    _customTipCtrl.dispose();
     super.dispose();
+  }
+
+  Widget _tipChip(String label, bool selected, VoidCallback onTap) {
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: selected ? const Color(0xFF10B981) : Colors.white,
+              border: Border.all(color: selected ? const Color(0xFF10B981) : const Color(0xFFE2E8F0)),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : const Color(0xFF475569))),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _typeChip(String label, IconData icon, bool selected, VoidCallback onTap) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF155EEF).withValues(alpha: 0.08) : Colors.white,
+            border: Border.all(color: selected ? const Color(0xFF155EEF) : const Color(0xFFE2E8F0), width: selected ? 1.5 : 1),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 18, color: selected ? const Color(0xFF155EEF) : const Color(0xFF94A3B8)),
+            const SizedBox(width: 8),
+            Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+                color: selected ? const Color(0xFF155EEF) : const Color(0xFF475569))),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _scheduleChip(String label, bool selected, VoidCallback? onTap) {
+    final disabled = onTap == null;
+    final bg = selected
+        ? const Color(0xFF155EEF)
+        : (disabled ? const Color(0xFFF1F5F9) : Colors.white);
+    final fg = selected
+        ? Colors.white
+        : (disabled ? const Color(0xFFCBD5E1) : const Color(0xFF475569));
+    return Opacity(
+      opacity: disabled && !selected ? 0.7 : 1,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          decoration: BoxDecoration(
+            color: bg,
+            border: Border.all(color: selected ? const Color(0xFF155EEF) : const Color(0xFFE2E8F0)),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(selected ? Icons.schedule_rounded : Icons.flash_on_rounded, size: 15, color: fg),
+            const SizedBox(width: 6),
+            Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  String _formatSchedule(DateTime dt) {
+    final h = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final ampm = dt.hour < 12 ? 'AM' : 'PM';
+    final m = dt.minute.toString().padLeft(2, '0');
+    final months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    return '${months[dt.month - 1]} ${dt.day}, $h:$m $ampm';
+  }
+
+  Future<void> _pickSchedule() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: _scheduledFor ?? now.add(const Duration(hours: 1)),
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 7)),
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_scheduledFor ?? now.add(const Duration(hours: 1))),
+    );
+    if (time == null || !mounted) return;
+    final picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (picked.isBefore(now)) {
+      AppSnackbar.warning(context, 'Please choose a future time.');
+      return;
+    }
+    setState(() => _scheduledFor = picked);
   }
 
   Future<void> _placeOrder() async {
@@ -70,7 +188,7 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
     final deliveryLat     = selectedAddr?.latitude  ?? currentUser?.latitude  ?? 0.0;
     final deliveryLng     = selectedAddr?.longitude ?? currentUser?.longitude ?? 0.0;
 
-    if (deliveryAddress.isEmpty) {
+    if (!_isPickup && deliveryAddress.isEmpty) {
       AppSnackbar.error(context, 'Please enter a delivery address');
       return;
     }
@@ -83,6 +201,19 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
         AppSnackbar.error(context,
             'Insufficient wallet balance (${AppConstants.currencySymbol}${walletBalance.toStringAsFixed(2)}). '
             'Please top up or choose another payment method.');
+        return;
+      }
+    }
+
+    // Card payment: resolve the verified saved card to charge. The server
+    // (place-order) charges it off-session, exactly like the mobile app.
+    String? savedCardPmId;
+    if (_paymentMethod == 'stripe') {
+      final card = _resolveSelectedCard(userId);
+      savedCardPmId = card?.stripePaymentMethodId;
+      if (card == null || savedCardPmId == null || savedCardPmId.isEmpty) {
+        AppSnackbar.warning(context,
+            'Add and verify a card under Payment Cards to pay by card.');
         return;
       }
     }
@@ -107,14 +238,21 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
             .toList(),
       }).toList();
 
+      final redeemPoints = ref.read(redeemPointsProvider);
+      final priorityCfg  = ref.read(priorityDeliveryConfigProvider).valueOrNull;
+      final priorityFee  = (!_isPickup && _priorityDelivery && (priorityCfg?.available ?? false))
+          ? (priorityCfg?.fee ?? 0.0) : 0.0;
+
       // Server-verified pricing
       final breakdown = await calcService.calculate(
         restaurantId: restaurantId,
         userId: userId,
         items: serverItems,
         promoCode: _promoApplied && _promoCtrl.text.trim().isNotEmpty ? _promoCtrl.text.trim() : null,
+        redeemPoints: redeemPoints,
         driverTip: _tip,
         paymentMethod: _paymentMethod,
+        isPickup: _isPickup,
         deliveryLatitude: deliveryLat != 0 ? deliveryLat : null,
         deliveryLongitude: deliveryLng != 0 ? deliveryLng : null,
       );
@@ -123,7 +261,7 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
       final double deliveryFee = breakdown?.deliveryFee ?? 3.0;
       final double tax         = breakdown?.taxAmount   ?? 0.0;
       final double discount    = breakdown?.promoDiscount ?? 0.0;
-      final double total       = breakdown?.grandTotal  ?? (subtotal + deliveryFee + tax - discount + _tip);
+      final double total       = (breakdown?.grandTotal  ?? (subtotal + deliveryFee + tax - discount + _tip)) + priorityFee;
 
       // Build OrderItem list
       const uuid = Uuid();
@@ -150,9 +288,15 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
         deliveryLongitude: deliveryLng,
         notes: _notesCtrl.text.trim().isNotEmpty ? _notesCtrl.text.trim() : null,
         paymentMethod: _paymentMethod,
+        savedCardPaymentMethodId: savedCardPmId,
         driverTip: _tip > 0 ? _tip : null,
         promoCode: _promoApplied && _promoCtrl.text.trim().isNotEmpty ? _promoCtrl.text.trim() : null,
+        contactlessDelivery: _contactless,
+        scheduledFor: _scheduledFor,
+        isPickup: _isPickup,
+        priorityFee: priorityFee,
       );
+      ref.read(redeemPointsProvider.notifier).state = 0;
 
       if (order == null) throw Exception('Order could not be created. Please try again.');
 
@@ -213,9 +357,60 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
     final subtotal    = ref.watch(cartSubtotalProvider);
     final walletAsync = ref.watch(walletBalanceStreamProvider);
     final addrAsync   = userId != null ? ref.watch(userAddressesProvider(userId)) : null;
-    const deliveryFee = 3.0;
-    const tax         = 0.0;
-    final total       = subtotal + deliveryFee + tax + _tip;
+
+    // Resolve the delivery address/coords the same way _placeOrder does, so the
+    // live breakdown is calculated for the address that will actually be used.
+    final currentUser = ref.watch(currentUserProvider);
+    final addresses   = addrAsync?.valueOrNull ?? [];
+    UserAddress? selectedAddr;
+    if (_selectedAddressId != null && addresses.isNotEmpty) {
+      selectedAddr = addresses.firstWhere((a) => a.id == _selectedAddressId,
+          orElse: () => addresses.first);
+    } else if (addresses.isNotEmpty) {
+      selectedAddr =
+          addresses.firstWhere((a) => a.isDefault, orElse: () => addresses.first);
+    }
+    final delLat = selectedAddr?.latitude  ?? currentUser?.latitude  ?? 0.0;
+    final delLng = selectedAddr?.longitude ?? currentUser?.longitude ?? 0.0;
+    final restaurantId = cart.isNotEmpty ? cart.first.menuItem.restaurantId : '';
+    final hasCoords = delLat != 0 && delLng != 0;
+
+    // ── Breakdown computed with the SAME providers/math as the mobile
+    // checkout, so the web shows identical figures. ──────────────────────────
+    final restaurantObj = restaurantId.isNotEmpty
+        ? ref.watch(restaurantByIdProvider(restaurantId)).valueOrNull
+        : null;
+
+    // Delivery fee: distance-based, via deliveryFeeProvider (same as mobile).
+    // Pickup orders pay no delivery fee.
+    final feeKey = (!_isPickup && hasCoords)
+        ? '$restaurantId|$delLat|$delLng|${restaurantObj?.latitude ?? ''}|${restaurantObj?.longitude ?? ''}|${restaurantObj?.deliveryFee ?? ''}'
+        : '';
+    final feeAsync = feeKey.isNotEmpty
+        ? ref.watch(deliveryFeeProvider(feeKey))
+        : const AsyncValue.data(null);
+    final feeLoading = feeKey.isNotEmpty && feeAsync.isLoading;
+    final deliveryFee = _isPickup ? 0.0 : (feeAsync.valueOrNull?.deliveryFee ?? AppConstants.defaultDeliveryFee);
+
+    // Tax (GCT) is charged on the delivery fee using the zone rate (same as mobile).
+    final zoneTax = (!_isPickup && hasCoords) ? ref.watch(zoneTaxProvider('$delLat|$delLng')).valueOrNull : null;
+    final tax = deliveryFee * (zoneTax?.taxRate ?? 0.0);
+
+    // Platform service fee (same formula as mobile).
+    final serviceFee = AppConstants.calculateServiceFee(subtotal, otherCharges: deliveryFee);
+
+    // Loyalty points redemption (server-authoritative; shown for parity).
+    final loyaltyAccount = userId != null ? ref.watch(loyaltyAccountProvider(userId)).valueOrNull : null;
+    final redeemPoints = ref.watch(redeemPointsProvider);
+    final loyaltyDiscount = redeemPoints * AppConstants.loyaltyPointValue;
+
+    // Customer Priority Delivery (opt-in paid upgrade; not for pickup).
+    final priorityCfg = ref.watch(priorityDeliveryConfigProvider).valueOrNull;
+    final priorityAvailable = !_isPickup && (priorityCfg?.available ?? false);
+    final priorityFee = (_priorityDelivery && priorityAvailable) ? (priorityCfg?.fee ?? 0.0) : 0.0;
+
+    final total = (subtotal + deliveryFee + serviceFee + tax + _tip + priorityFee - loyaltyDiscount)
+        .clamp(0.0, double.infinity);
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(32),
@@ -261,7 +456,7 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                                 : null,
                           ),
                           child: c.menuItem.imageUrl == null
-                              ? const Icon(Icons.fastfood_rounded, color: Color(0xFFFF6B35), size: 22)
+                              ? const Icon(Icons.fastfood_rounded, color: Color(0xFF155EEF), size: 22)
                               : null,
                         ),
                         const SizedBox(width: 12),
@@ -280,7 +475,46 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                   ),
                   const SizedBox(height: 16),
 
-                  // Delivery address
+                  // Delivery / Pickup toggle
+                  _Section(
+                    title: 'Order Type',
+                    child: Row(children: [
+                      _typeChip('Delivery', Icons.delivery_dining_rounded, !_isPickup,
+                          () => setState(() => _isPickup = false)),
+                      const SizedBox(width: 10),
+                      _typeChip('Pickup', Icons.store_rounded, _isPickup,
+                          () => setState(() => _isPickup = true)),
+                    ]),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Pickup location (shown when pickup)
+                  if (_isPickup)
+                    _Section(
+                      title: 'Pickup Location',
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFF10B981).withValues(alpha: 0.25)),
+                        ),
+                        child: Row(children: [
+                          const Icon(Icons.store_rounded, color: Color(0xFF10B981), size: 18),
+                          const SizedBox(width: 10),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(restaurantObj?.name ?? 'Restaurant',
+                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
+                            if (restaurantObj?.address != null)
+                              Text(restaurantObj!.address!,
+                                  style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+                          ])),
+                        ]),
+                      ),
+                    ),
+
+                  // Delivery address (hidden for pickup)
+                  if (!_isPickup)
                   _Section(
                     title: 'Delivery Address',
                     child: addrAsync == null
@@ -301,25 +535,25 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                                           padding: const EdgeInsets.all(12),
                                           decoration: BoxDecoration(
                                             color: effectiveSelected
-                                                ? const Color(0xFFFF6B35).withValues(alpha: 0.05)
+                                                ? const Color(0xFF155EEF).withValues(alpha: 0.05)
                                                 : const Color(0xFFF8FAFC),
                                             borderRadius: BorderRadius.circular(10),
                                             border: Border.all(
                                               color: effectiveSelected
-                                                  ? const Color(0xFFFF6B35)
+                                                  ? const Color(0xFF155EEF)
                                                   : const Color(0xFFE2E8F0),
                                               width: effectiveSelected ? 1.5 : 1,
                                             ),
                                           ),
                                           child: Row(children: [
                                             Icon(Icons.location_on_rounded, size: 18,
-                                                color: effectiveSelected ? const Color(0xFFFF6B35) : const Color(0xFF94A3B8)),
+                                                color: effectiveSelected ? const Color(0xFF155EEF) : const Color(0xFF94A3B8)),
                                             const SizedBox(width: 10),
                                             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                               Text(a.address, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF1E293B))),
                                               Text(a.label, style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
                                             ])),
-                                            if (effectiveSelected) const Icon(Icons.check_circle_rounded, size: 18, color: Color(0xFFFF6B35)),
+                                            if (effectiveSelected) const Icon(Icons.check_circle_rounded, size: 18, color: Color(0xFF155EEF)),
                                           ]),
                                         ),
                                       );
@@ -356,37 +590,64 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                           onChanged: (v) => setState(() => _paymentMethod = v!),
                         ),
                       ),
+                      const SizedBox(height: 8),
+                      // ── Card payment: charges a verified saved card (same
+                      // server off-session flow as mobile). ─────────────────
+                      _PaymentOption(
+                        value: 'stripe',
+                        groupValue: _paymentMethod,
+                        label: 'Credit / Debit Card',
+                        subtitle: 'Pay now with a saved card',
+                        icon: Icons.credit_card_rounded,
+                        onChanged: (v) => setState(() => _paymentMethod = v!),
+                      ),
+                      if (_paymentMethod == 'stripe') _cardPicker(userId),
                     ]),
                   ),
                   const SizedBox(height: 16),
 
-                  // Driver tip
-                  _Section(
-                    title: 'Tip Your Driver',
-                    child: Row(children: _tipOptions.map((t) {
-                      final selected = _tip == t;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: GestureDetector(
-                          onTap: () => setState(() => _tip = t),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                            decoration: BoxDecoration(
-                              color: selected ? const Color(0xFFFF6B35) : Colors.white,
-                              border: Border.all(color: selected ? const Color(0xFFFF6B35) : const Color(0xFFE2E8F0)),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              t == 0 ? 'No tip' : '${AppConstants.currencySymbol}${t.toStringAsFixed(0)}',
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-                                  color: selected ? Colors.white : const Color(0xFF475569)),
-                            ),
+                  // Driver tip (presets + custom, same as mobile)
+                  if (!_isPickup) ...[
+                    _Section(
+                      title: 'Tip Your Driver',
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('100% goes directly to your driver',
+                            style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+                        const SizedBox(height: 10),
+                        Row(children: [
+                          _tipChip('None', _tip == 0, () => setState(() { _tip = 0; _customTipCtrl.clear(); })),
+                          ..._presetTips.map((amount) {
+                            final selected = _tip == amount;
+                            return _tipChip(
+                              '${AppConstants.currencySymbol}${amount.toStringAsFixed(0)}',
+                              selected,
+                              () => setState(() { _tip = selected ? 0 : amount; _customTipCtrl.clear(); }),
+                            );
+                          }),
+                        ]),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _customTipCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: InputDecoration(
+                            prefixText: '${AppConstants.currencySymbol} ',
+                            hintText: 'Custom tip amount',
+                            hintStyle: const TextStyle(color: Color(0xFFCBD5E1)),
+                            isDense: true,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                            enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF155EEF), width: 1.5)),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           ),
+                          onChanged: (val) {
+                            final parsed = double.tryParse(val);
+                            setState(() => _tip = (parsed != null && parsed > 0) ? parsed : 0);
+                          },
                         ),
-                      );
-                    }).toList()),
-                  ),
-                  const SizedBox(height: 16),
+                      ]),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
 
                   // Promo code
                   _Section(
@@ -402,7 +663,7 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                             errorText: _promoError,
                             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                             enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFFF6B35), width: 1.5)),
+                            focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF155EEF), width: 1.5)),
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           ),
                         ),
@@ -437,11 +698,131 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                         hintStyle: const TextStyle(color: Color(0xFFCBD5E1)),
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFFF6B35), width: 1.5)),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF155EEF), width: 1.5)),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       ),
                     ),
                   ),
+                  const SizedBox(height: 16),
+
+                  // Contactless delivery
+                  _Section(
+                    title: 'Contactless Delivery',
+                    child: GestureDetector(
+                      onTap: () => setState(() => _contactless = !_contactless),
+                      child: Row(children: [
+                        Icon(_contactless ? Icons.check_circle_rounded : Icons.circle_outlined,
+                            size: 22, color: _contactless ? const Color(0xFF155EEF) : const Color(0xFFCBD5E1)),
+                        const SizedBox(width: 12),
+                        const Expanded(child: Text('Leave my order at the door',
+                            style: TextStyle(fontSize: 14, color: Color(0xFF334155)))),
+                      ]),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Schedule for later. When the restaurant is closed, ASAP is
+                  // disabled and the order is forced to a scheduled slot (same
+                  // rule as the mobile app).
+                  Builder(builder: (context) {
+                    final isClosed = restaurantObj != null && !restaurantObj.isCurrentlyOpen;
+                    if (isClosed && _scheduledFor == null) {
+                      final earliest = restaurantObj.nextSchedulableTime;
+                      if (earliest != null) {
+                        Future.microtask(() {
+                          if (mounted && _scheduledFor == null) {
+                            setState(() => _scheduledFor = earliest);
+                          }
+                        });
+                      }
+                    }
+                    return _Section(
+                      title: _isPickup ? 'Pickup Time' : 'Delivery Time',
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        if (isClosed) ...[
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFF6B5A).withValues(alpha: 0.08),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: const Color(0xFFFF6B5A).withValues(alpha: 0.3)),
+                            ),
+                            child: Text(
+                              'This restaurant is currently closed. ${restaurantObj.nextOpenLabel}. Your order will be scheduled.',
+                              style: const TextStyle(fontSize: 12.5, color: Color(0xFFC2410C), fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                        ],
+                        Row(children: [
+                          _scheduleChip(
+                            'ASAP',
+                            _scheduledFor == null && !isClosed,
+                            isClosed ? null : () => setState(() => _scheduledFor = null),
+                          ),
+                          const SizedBox(width: 8),
+                          _scheduleChip(
+                            _scheduledFor == null ? 'Schedule' : _formatSchedule(_scheduledFor!),
+                            _scheduledFor != null || isClosed,
+                            _pickSchedule,
+                          ),
+                        ]),
+                      ]),
+                    );
+                  }),
+
+                  // Loyalty points
+                  if (loyaltyAccount != null && loyaltyAccount.points > 0) ...[
+                    const SizedBox(height: 16),
+                    _Section(
+                      title: 'Loyalty Points',
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Expanded(child: Text(
+                            'You have ${loyaltyAccount.points} pts (= ${AppConstants.currencySymbol}${loyaltyAccount.redemptionValue.toStringAsFixed(2)})',
+                            style: const TextStyle(fontSize: 13, color: Color(0xFF334155)))),
+                          Switch(
+                            value: redeemPoints > 0,
+                            activeThumbColor: const Color(0xFF6366F1),
+                            onChanged: (v) {
+                              final maxPts = (loyaltyAccount.maxRedeemable(subtotal) / AppConstants.loyaltyPointValue).floor();
+                              ref.read(redeemPointsProvider.notifier).state = v ? maxPts : 0;
+                            },
+                          ),
+                        ]),
+                        if (redeemPoints > 0)
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(color: const Color(0xFF6366F1).withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
+                            child: Text('Redeeming $redeemPoints pts = ${AppConstants.currencySymbol}${loyaltyDiscount.toStringAsFixed(2)} off',
+                                style: const TextStyle(fontSize: 12, color: Color(0xFF6366F1), fontWeight: FontWeight.w600)),
+                          ),
+                      ]),
+                    ),
+                  ],
+
+                  // Priority delivery
+                  if (priorityAvailable) ...[
+                    const SizedBox(height: 16),
+                    _Section(
+                      title: 'Delivery Speed',
+                      child: GestureDetector(
+                        onTap: () => setState(() => _priorityDelivery = !_priorityDelivery),
+                        child: Row(children: [
+                          Icon(_priorityDelivery ? Icons.check_circle_rounded : Icons.circle_outlined,
+                              size: 22, color: _priorityDelivery ? const Color(0xFF155EEF) : const Color(0xFFCBD5E1)),
+                          const SizedBox(width: 12),
+                          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('Priority Delivery ⚡', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF334155))),
+                            Text('Your order is prioritized for faster delivery', style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8))),
+                          ])),
+                          Text('+${AppConstants.currencySymbol}${(priorityCfg?.fee ?? 0).toStringAsFixed(0)}',
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF155EEF))),
+                        ]),
+                      ),
+                    ),
+                  ],
                 ]),
               ),
 
@@ -455,9 +836,20 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     _SummaryRow('Subtotal', '${AppConstants.currencySymbol}${subtotal.toStringAsFixed(2)}'),
                     const SizedBox(height: 8),
-                    _SummaryRow('Delivery Fee', '${AppConstants.currencySymbol}${deliveryFee.toStringAsFixed(2)}'),
-                    const SizedBox(height: 8),
-                    _SummaryRow('Tax', '${AppConstants.currencySymbol}${tax.toStringAsFixed(2)}'),
+                    if (!_isPickup) ...[
+                      _SummaryRow('Delivery Fee',
+                          feeLoading ? 'Calculating…' : '${AppConstants.currencySymbol}${deliveryFee.toStringAsFixed(2)}'),
+                      const SizedBox(height: 8),
+                    ],
+                    _SummaryRow('Service Fee', '${AppConstants.currencySymbol}${serviceFee.toStringAsFixed(2)}'),
+                    if (priorityFee > 0) ...[
+                      const SizedBox(height: 8),
+                      _SummaryRow('Priority Delivery', '${AppConstants.currencySymbol}${priorityFee.toStringAsFixed(2)}'),
+                    ],
+                    if (loyaltyDiscount > 0) ...[
+                      const SizedBox(height: 8),
+                      _SummaryRow('Loyalty Discount', '-${AppConstants.currencySymbol}${loyaltyDiscount.toStringAsFixed(2)}', color: const Color(0xFF6366F1)),
+                    ],
                     if (_tip > 0) ...[
                       const SizedBox(height: 8),
                       _SummaryRow('Driver Tip', '${AppConstants.currencySymbol}${_tip.toStringAsFixed(2)}'),
@@ -470,8 +862,8 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                     Row(children: [
                       const Text('Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF1E293B))),
                       const Spacer(),
-                      Text('${AppConstants.currencySymbol}${total.toStringAsFixed(2)}',
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFFFF6B35))),
+                      Text(feeLoading ? '…' : '${AppConstants.currencySymbol}${total.toStringAsFixed(2)}',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Color(0xFF155EEF))),
                     ]),
                     const SizedBox(height: 20),
                     SizedBox(
@@ -479,7 +871,7 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                       child: ElevatedButton(
                         onPressed: _placingOrder || cart.isEmpty ? null : _placeOrder,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFF6B35),
+                          backgroundColor: const Color(0xFF155EEF),
                           foregroundColor: Colors.white,
                           disabledBackgroundColor: const Color(0xFFCBD5E1),
                           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -507,16 +899,116 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
     );
   }
 
+  /// The verified saved card the order will be charged to: the one the user
+  /// tapped, else the default, else the first verified card.
+  SavedCard? _resolveSelectedCard(String userId) {
+    final cards = ref.read(savedCardsProvider(userId)).valueOrNull ?? const <SavedCard>[];
+    final verified = cards.where((c) => c.isVerified).toList();
+    if (verified.isEmpty) return null;
+    if (_selectedCardId != null) {
+      for (final c in verified) {
+        if (c.id == _selectedCardId) return c;
+      }
+    }
+    return verified.firstWhere((c) => c.isDefault, orElse: () => verified.first);
+  }
+
+  Widget _cardPicker(String? userId) {
+    if (userId == null) return const SizedBox.shrink();
+    final cardsAsync = ref.watch(savedCardsProvider(userId));
+    return cardsAsync.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.only(top: 8),
+        child: LinearProgressIndicator(minHeight: 2),
+      ),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (cards) {
+        final verified = cards.where((c) => c.isVerified).toList();
+        if (verified.isEmpty) {
+          final hasPending = cards.any((c) => c.isPending);
+          // No verified card yet — let the customer add (and verify) one right
+          // here on the checkout screen, same flow as the Wallet / Cards page.
+          return Container(
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (hasPending) ...[
+                  Row(children: [
+                    const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFFF59E0B)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'You have a card awaiting verification. Enter the small charged amount below to verify it before paying by card.',
+                        style: const TextStyle(fontSize: 12, color: Color(0xFF92400E)),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                ],
+                const WebSavedCardsSection(),
+              ],
+            ),
+          );
+        }
+        final effectiveId = (_selectedCardId != null && verified.any((c) => c.id == _selectedCardId))
+            ? _selectedCardId
+            : verified.firstWhere((c) => c.isDefault, orElse: () => verified.first).id;
+        return Column(
+          children: verified.map((card) {
+            final selected = card.id == effectiveId;
+            return GestureDetector(
+              onTap: () => setState(() => _selectedCardId = card.id),
+              child: Container(
+                margin: const EdgeInsets.only(top: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: selected ? const Color(0xFF635BFF).withValues(alpha: 0.05) : Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: selected ? const Color(0xFF635BFF) : const Color(0xFFE2E8F0),
+                    width: selected ? 1.5 : 1,
+                  ),
+                ),
+                child: Row(children: [
+                  Icon(Icons.credit_card_rounded, size: 18,
+                      color: selected ? const Color(0xFF635BFF) : const Color(0xFF94A3B8)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text('${card.displayBrand} •••• ${card.lastFour}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF1E293B))),
+                  ),
+                  if (card.isDefault)
+                    const Padding(
+                      padding: EdgeInsets.only(right: 8),
+                      child: Text('Default', style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+                    ),
+                  if (selected) const Icon(Icons.check_circle_rounded, size: 18, color: Color(0xFF635BFF)),
+                ]),
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
   Widget _addressInput({String hint = 'Enter your delivery address'}) {
     return TextField(
       controller: _addressCtrl,
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: const TextStyle(color: Color(0xFFCBD5E1)),
-        prefixIcon: const Icon(Icons.location_on_outlined, color: Color(0xFFFF6B35)),
+        prefixIcon: const Icon(Icons.location_on_outlined, color: Color(0xFF155EEF)),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
-        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFFF6B35), width: 1.5)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFF155EEF), width: 1.5)),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       ),
     );
@@ -591,12 +1083,12 @@ class _PaymentOption extends StatelessWidget {
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFFFF6B35).withValues(alpha: 0.05) : const Color(0xFFF8FAFC),
+          color: selected ? const Color(0xFF155EEF).withValues(alpha: 0.05) : const Color(0xFFF8FAFC),
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: selected ? const Color(0xFFFF6B35) : const Color(0xFFE2E8F0), width: selected ? 1.5 : 1),
+          border: Border.all(color: selected ? const Color(0xFF155EEF) : const Color(0xFFE2E8F0), width: selected ? 1.5 : 1),
         ),
         child: Row(children: [
-          Icon(icon, size: 22, color: selected ? const Color(0xFFFF6B35) : const Color(0xFF94A3B8)),
+          Icon(icon, size: 22, color: selected ? const Color(0xFF155EEF) : const Color(0xFF94A3B8)),
           const SizedBox(width: 12),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
@@ -609,14 +1101,14 @@ class _PaymentOption extends StatelessWidget {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
-                color: selected ? const Color(0xFFFF6B35) : const Color(0xFFCBD5E1),
+                color: selected ? const Color(0xFF155EEF) : const Color(0xFFCBD5E1),
                 width: 2,
               ),
             ),
             child: selected ? Center(
               child: Container(
                 width: 10, height: 10,
-                decoration: const BoxDecoration(color: Color(0xFFFF6B35), shape: BoxShape.circle),
+                decoration: const BoxDecoration(color: Color(0xFF155EEF), shape: BoxShape.circle),
               ),
             ) : null,
           ),

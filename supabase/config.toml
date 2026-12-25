@@ -413,6 +413,14 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 [functions.place-order]
 verify_jwt = false
 
+# Daily "Your cart's ready for you" promo push. Called by pg_cron with the
+# publishable key, so JWT pre-validation must be off; it uses the service role.
+[functions.daily-cart-nudge]
+verify_jwt = false
+
+[functions.duffel-webhook]
+verify_jwt = false
+
 # Called by DB triggers (new order → restaurant/driver/admin, status changes).
 # Triggers may pass an empty/legacy Bearer, so JWT pre-validation must be off or
 # the FCM push is rejected at the gateway and never sent. The function uses the
@@ -455,6 +463,9 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.support-agent-draft]
+verify_jwt = false
+
+[functions.duffel]
 verify_jwt = false
 
 [functions.support-agent-approve]

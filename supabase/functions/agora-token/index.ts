@@ -15,7 +15,19 @@ import { RtcTokenBuilder, RtcRole } from 'https://esm.sh/agora-access-token@2.0.
 const AGORA_APP_ID = Deno.env.get('AGORA_APP_ID') ?? ''
 const AGORA_APP_CERTIFICATE = Deno.env.get('AGORA_APP_CERTIFICATE') ?? ''
 
+// CORS so the web app (browser) can call this function. Mobile isn't subject to
+// CORS; without these headers the browser preflight fails with "Failed to fetch".
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
 Deno.serve(async (req: Request) => {
+  // Preflight
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders })
+  }
   try {
     // Check Agora config first — fail fast before any DB queries
     if (!AGORA_APP_ID || !AGORA_APP_CERTIFICATE) {
@@ -24,7 +36,7 @@ Deno.serve(async (req: Request) => {
         error: 'Agora not configured: missing AGORA_APP_ID or AGORA_APP_CERTIFICATE',
       }), {
         status: 503,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
@@ -33,7 +45,7 @@ Deno.serve(async (req: Request) => {
     if (!authHeader) {
       return new Response(JSON.stringify({ error: 'No authorization header' }), {
         status: 401,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
@@ -52,7 +64,7 @@ Deno.serve(async (req: Request) => {
       console.error('Auth error:', authError?.message)
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
@@ -67,7 +79,7 @@ Deno.serve(async (req: Request) => {
     if (!channelName || !callId) {
       return new Response(JSON.stringify({ error: 'channelName and callId required' }), {
         status: 400,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
@@ -84,14 +96,14 @@ Deno.serve(async (req: Request) => {
       console.error('Call lookup error:', callError.message, 'code:', callError.code)
       return new Response(JSON.stringify({ error: `Call lookup failed: ${callError.message}` }), {
         status: 404,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
     if (!call) {
       return new Response(JSON.stringify({ error: 'Call not found' }), {
         status: 404,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
@@ -99,7 +111,7 @@ Deno.serve(async (req: Request) => {
       console.error(`User ${user.id} not authorized for call. caller=${call.caller_id} receiver=${call.receiver_id}`)
       return new Response(JSON.stringify({ error: 'Not authorized for this call' }), {
         status: 403,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
@@ -108,7 +120,7 @@ Deno.serve(async (req: Request) => {
     if (terminalStatuses.includes(call.status)) {
       return new Response(JSON.stringify({ error: `Call already ended (status: ${call.status})` }), {
         status: 410,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
@@ -142,7 +154,7 @@ Deno.serve(async (req: Request) => {
       uid,
     }), {
       status: 200,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
 
   } catch (err: unknown) {
@@ -150,7 +162,7 @@ Deno.serve(async (req: Request) => {
     console.error('Unhandled error:', message)
     return new Response(JSON.stringify({ error: message }), {
       status: 500,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     })
   }
 })

@@ -371,6 +371,75 @@ class PharmacyService {
         params: {'p_delivery_id': deliveryId, 'p_pin': pin});
   }
 
+  /// Driver reports a delivery they cannot complete. requiresReturn (or a
+  /// package already picked up) flips it to 'return_required'. No clinical data.
+  Future<void> reportDeliveryFailure(
+    String deliveryId,
+    String reason, {
+    bool requiresReturn = false,
+  }) async {
+    await _client.rpc('report_pharmacy_delivery_failure', params: {
+      'p_delivery_id': deliveryId,
+      'p_reason': reason,
+      'p_requires_return': requiresReturn,
+    });
+  }
+
+  /// Pharmacy-side: deliveries that failed or need a return, for follow-up.
+  Future<List<Map<String, dynamic>>> failedReturns(String pharmacyId) async {
+    final rows = await _client
+        .from('pharmacy_deliveries')
+        .select('id, order_id, status, dropoff_address, package_count, '
+            'updated_at, pharmacy_orders(reference_no)')
+        .eq('pharmacy_id', pharmacyId)
+        .inFilter('status', ['failed', 'return_required', 'returned'])
+        .order('updated_at', ascending: false);
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  // ── Insurance (customer) ─────────────────────────────────────────────────────
+  /// Active insurance/benefit providers (NHF, Sagicor, Guardian …). World-readable.
+  Future<List<Map<String, dynamic>>> insuranceProviders() async {
+    final rows = await _client
+        .from('pharmacy_insurance_providers')
+        .select('id, name, kind')
+        .eq('is_active', true)
+        .order('name');
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  /// The signed-in customer's saved insurance records (own rows only via RLS).
+  Future<List<Map<String, dynamic>>> myInsurance() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await _client
+        .from('pharmacy_patient_insurance')
+        .select('id, patient_id, provider_id, member_no, created_at, '
+            'pharmacy_insurance_providers(name, kind), '
+            'pharmacy_patient_profiles(full_name)')
+        .eq('account_user_id', uid)
+        .order('created_at', ascending: false);
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  Future<void> addInsurance({
+    required String patientId,
+    required String providerId,
+    required String memberNo,
+  }) async {
+    final uid = _client.auth.currentUser!.id;
+    await _client.from('pharmacy_patient_insurance').insert({
+      'account_user_id': uid,
+      'patient_id': patientId,
+      'provider_id': providerId,
+      'member_no': memberNo.trim(),
+    });
+  }
+
+  Future<void> deleteInsurance(String id) async {
+    await _client.from('pharmacy_patient_insurance').delete().eq('id', id);
+  }
+
   // ── Assignment (pharmacy side) ───────────────────────────────────────────────
   /// Deliveries created by release that still need a driver.
   Future<List<Map<String, dynamic>>> unassignedDeliveries(String pharmacyId) async {
@@ -431,6 +500,20 @@ class PharmacyService {
     return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
+  /// Delivery + service fee (cents) applied to an OTC order, from pharmacy_settings.
+  /// Lets the checkout show an accurate Subtotal/Delivery/Service/Total before pay.
+  Future<({int deliveryCents, int serviceFeeCents})> otcFees() async {
+    final row = await _client
+        .from('pharmacy_settings')
+        .select('default_delivery_cents, service_fee_cents')
+        .eq('id', 1)
+        .maybeSingle();
+    return (
+      deliveryCents: (row?['default_delivery_cents'] as num?)?.toInt() ?? 0,
+      serviceFeeCents: (row?['service_fee_cents'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   /// Place an OTC order (items: [{product_id, qty}]) for one pharmacy.
   Future<PharmacyOrder> placeOtcOrder({
     required String pharmacyId,
@@ -446,6 +529,90 @@ class PharmacyService {
         ? Map<String, dynamic>.from(row.first)
         : Map<String, dynamic>.from(row as Map);
     return PharmacyOrder.fromJson(map);
+  }
+
+  // ── Pharmacy product & inventory management (staff) ──────────────────────────
+  /// All OTC products for a pharmacy the user manages — active AND inactive, so
+  /// staff can edit/relist. RLS `can_manage_pharmacy(pharmacy_id)` gates access.
+  Future<List<Map<String, dynamic>>> managedProducts(String pharmacyId) async {
+    final rows = await _client
+        .from('pharmacy_otc_products')
+        .select('id, pharmacy_id, name, description, image_url, category, '
+            'classification, price_cents, stock_qty, age_restricted, is_active, '
+            'updated_at')
+        .eq('pharmacy_id', pharmacyId)
+        .order('is_active', ascending: false)
+        .order('name');
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  /// Create an OTC product. Price is passed in whole JMD and stored as cents.
+  Future<void> createProduct({
+    required String pharmacyId,
+    required String name,
+    required int priceCents,
+    String? description,
+    String? category,
+    String classification = 'otc',
+    int stockQty = 0,
+    bool ageRestricted = false,
+    String? imageUrl,
+    bool isActive = true,
+  }) async {
+    await _client.from('pharmacy_otc_products').insert({
+      'pharmacy_id': pharmacyId,
+      'name': name.trim(),
+      'price_cents': priceCents,
+      if (description != null && description.trim().isNotEmpty)
+        'description': description.trim(),
+      if (category != null && category.trim().isNotEmpty) 'category': category.trim(),
+      'classification': classification,
+      'stock_qty': stockQty,
+      'age_restricted': ageRestricted,
+      if (imageUrl != null && imageUrl.trim().isNotEmpty) 'image_url': imageUrl.trim(),
+      'is_active': isActive,
+    });
+  }
+
+  /// Update editable fields of an OTC product. Only non-null fields are written.
+  Future<void> updateProduct(
+    String id, {
+    String? name,
+    int? priceCents,
+    String? description,
+    String? category,
+    int? stockQty,
+    bool? ageRestricted,
+    bool? isActive,
+    String? imageUrl,
+  }) async {
+    final data = <String, dynamic>{
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    if (name != null) data['name'] = name.trim();
+    if (priceCents != null) data['price_cents'] = priceCents;
+    if (description != null) data['description'] = description.trim();
+    if (category != null) data['category'] = category.trim();
+    if (stockQty != null) data['stock_qty'] = stockQty;
+    if (ageRestricted != null) data['age_restricted'] = ageRestricted;
+    if (isActive != null) data['is_active'] = isActive;
+    if (imageUrl != null) data['image_url'] = imageUrl.trim();
+    await _client.from('pharmacy_otc_products').update(data).eq('id', id);
+  }
+
+  /// Set stock to an exact quantity (never negative). Used by the inventory UI.
+  Future<void> setStock(String id, int qty) async {
+    await _client.from('pharmacy_otc_products').update({
+      'stock_qty': qty < 0 ? 0 : qty,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', id);
+  }
+
+  Future<void> setProductActive(String id, bool active) =>
+      updateProduct(id, isActive: active);
+
+  Future<void> deleteProduct(String id) async {
+    await _client.from('pharmacy_otc_products').delete().eq('id', id);
   }
 
   // ── Admin side ───────────────────────────────────────────────────────────────

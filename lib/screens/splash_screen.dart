@@ -759,7 +759,11 @@ class _AppLaunchSplashState extends ConsumerState<AppLaunchSplash> {
       body: (_videoReady && _videoController != null)
           ? SizedBox.expand(
               child: FittedBox(
-                fit: BoxFit.cover,
+                // On the web the window is often landscape/desktop-wide, so
+                // BoxFit.cover crops the portrait clip and cuts the logo off the
+                // top. `contain` shows the whole branded frame (letterboxed on
+                // black). Mobile keeps `cover` since the aspect ratio matches.
+                fit: kIsWeb ? BoxFit.contain : BoxFit.cover,
                 clipBehavior: Clip.hardEdge,
                 child: SizedBox(
                   width: _videoController!.value.size.width,

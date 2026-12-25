@@ -225,6 +225,8 @@ final screenEnabledProvider = Provider.family<bool, String>((ref, key) {
       return AppConstants.screenCarServicesEnabled;
     case 'profile':
       return AppConstants.screenProfileEnabled;
+    case 'flight':
+      return AppConstants.screenFlightEnabled;
     default:
       return true;
   }

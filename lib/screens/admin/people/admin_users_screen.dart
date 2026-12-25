@@ -882,19 +882,6 @@ class _UserCard extends StatelessWidget {
                 ),
               ),
 
-              // Message button — opens a chat on the customer's latest order.
-              IconButton(
-                icon: const Icon(
-                  Icons.chat_bubble_outline_rounded,
-                  color: Color(0xFF2563EB),
-                  size: 20,
-                ),
-                tooltip: 'Message ${user.name ?? 'user'}',
-                onPressed: onMessage,
-                constraints: const BoxConstraints(),
-                padding: const EdgeInsets.all(8),
-              ),
-
               // Call button
               if (user.phone != null && user.phone!.isNotEmpty)
                 IconButton(
@@ -920,6 +907,8 @@ class _UserCard extends StatelessWidget {
                 onSelected: (action) {
                   if (action == 'details') {
                     onDetails();
+                  } else if (action == 'message') {
+                    onMessage();
                   } else if (action == 'wallet') {
                     onWalletAdjust();
                   } else if (action == 'wallet_history') {
@@ -939,6 +928,18 @@ class _UserCard extends StatelessWidget {
                         Icon(Icons.info_outline, size: 18),
                         SizedBox(width: 8),
                         Text('View Details'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'message',
+                    child: Row(
+                      children: [
+                        Icon(Icons.chat_bubble_outline_rounded,
+                            size: 18, color: Color(0xFF2563EB)),
+                        SizedBox(width: 8),
+                        Text('Message',
+                            style: TextStyle(color: Color(0xFF2563EB))),
                       ],
                     ),
                   ),

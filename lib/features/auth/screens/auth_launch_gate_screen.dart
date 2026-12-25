@@ -12,6 +12,7 @@ import '../../../screens/admin/core/admin_gate.dart';
 import '../../../modules/car_services/screens/provider/car_service_provider_dashboard_screen.dart';
 import '../../../web/restaurant/restaurant_landing_page.dart';
 import '../../../web/restaurant/restaurant_web_app.dart';
+import '../../../web/customer/customer_web_app.dart';
 import '../../../widgets/common/role_guard.dart';
 import '../models/onboarding_role.dart';
 import '../providers/role_provider.dart';
@@ -109,9 +110,14 @@ class _AuthLaunchGateScreenState extends ConsumerState<AuthLaunchGateScreen> {
       switch (role) {
         case 'customer':
         case 'user':
-          return const RoleGuard(
-            allowedRoles: ['user', 'customer'],
-            child: MainNavigationScreen(),
+          // On the customer web build, render the web shell — NOT the mobile
+          // MainNavigationScreen. This matters for OAuth returns, which re-enter
+          // through this gate after the redirect.
+          return RoleGuard(
+            allowedRoles: const ['user', 'customer'],
+            child: (kIsWeb && (_webMode == 'full' || _webMode == 'customer'))
+                ? const CustomerWebApp()
+                : const MainNavigationScreen(),
           );
         case 'driver':
           return const RoleGuard(
@@ -154,7 +160,13 @@ class _AuthLaunchGateScreenState extends ConsumerState<AuthLaunchGateScreen> {
     if (kIsWeb) {
       // Restaurant build: show the marketing landing page directly
       if (_webMode == 'restaurant') return const RestaurantLandingPage();
-      // Admin/full build: navigate to sign-in
+      // Customer/full build: show the web customer shell (landing + its own
+      // sign-in/up dialog). An OAuth redirect that returns before the session is
+      // restored also lands here and shows the web app, not the mobile sign-in.
+      if (_webMode == 'full' || _webMode == 'customer') {
+        return const CustomerWebApp();
+      }
+      // Admin build: navigate to sign-in
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         Navigator.of(context).pushReplacementNamed('/signin');

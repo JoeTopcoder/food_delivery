@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../config/app_constants.dart';
+import '../../../providers/admin/driver_pay_provider.dart';
 import '../../../models/ordering/order_model.dart';
 import '../../../models/driver/driver_intelligence_models.dart';
 import '../../../providers/driver/driver_provider.dart';
@@ -371,9 +372,18 @@ class _OrderCard extends ConsumerWidget {
       estMinutes = (totalKm * 3 + 5).round();
     }
 
-    // Driver pay = driverPayPercent (80%) of the delivery fee the customer paid.
-    // e.g. J$700 delivery fee → driver earns J$560.
-    final driverPay = order.deliveryFee * AppConstants.driverPayPercent;
+    // Driver pay = the SAME tiered amount the payout trigger awards on delivery
+    // (resolve_driver_pay), so the figure shown before accepting matches what the
+    // driver is actually paid. Distance = rest→drop km (what orders.distance_km
+    // stores). While that resolves we show the flat-percent estimate as a
+    // placeholder; if the resolver errors we keep the estimate.
+    final estimatedPay = order.deliveryFee * AppConstants.driverPayPercent;
+    final resolvedPay = ref
+        .watch(resolvedDriverPayProvider(
+          (distanceKm: restToDropKm, deliveryFee: order.deliveryFee),
+        ))
+        .valueOrNull;
+    final driverPay = resolvedPay ?? estimatedPay;
     final tipAmount = order.driverTip ?? 0;
     final totalPay = driverPay + tipAmount;
 

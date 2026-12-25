@@ -319,6 +319,12 @@ class AdminOverviewScreen extends ConsumerWidget {
       _Tool('Ride Pricing', Icons.attach_money_rounded, '/admin-rides/pricing'),
       _Tool('Driver Approvals', Icons.how_to_reg_rounded, '/admin-rides/driver-approval'),
     ]),
+    _ToolCat('Travel', [
+      _Tool('Travel Bookings', Icons.luggage_rounded, '/admin-travel-bookings'),
+    ]),
+    _ToolCat('Health & Pharmacy', [
+      _Tool('Pharmacy Admin', Icons.local_pharmacy_rounded, '/pharmacy-admin'),
+    ]),
     _ToolCat('Laundry, Car & Packages', [
       _Tool('Laundry', Icons.local_laundry_service_rounded, '/admin/laundry'),
       _Tool('Car Services', Icons.directions_car_rounded, '/admin/car-services'),

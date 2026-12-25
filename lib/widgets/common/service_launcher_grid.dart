@@ -41,6 +41,15 @@ class ServiceLauncherGrid extends ConsumerWidget {
           color: const Color(0xFFFF5A1F),
           onTap: () => Navigator.pushNamed(context, '/all-restaurants'),
         ),
+      // Pharmacy sits second (right after Food) in the ordering launcher.
+      if (pharmacyOn)
+        _ServiceTile(
+          icon: Icons.medication_rounded,
+          emoji: '💊',
+          label: 'Pharmacy',
+          color: const Color(0xFF0E9F6E),
+          onTap: () => Navigator.pushNamed(context, '/pharmacy'),
+        ),
       if (groceryOn)
         _ServiceTile(
           icon: Icons.local_grocery_store_rounded,
@@ -59,14 +68,6 @@ class ServiceLauncherGrid extends ConsumerWidget {
           label: 'Cooking Gas',
           color: const Color(0xFFD7263D),
           onTap: () => Navigator.pushNamed(context, '/gas'),
-        ),
-      if (pharmacyOn)
-        _ServiceTile(
-          icon: Icons.medication_rounded,
-          emoji: '💊',
-          label: 'Pharmacy',
-          color: const Color(0xFF0E9F6E),
-          onTap: () => Navigator.pushNamed(context, '/pharmacy'),
         ),
       // Drinks & Snacks browses the existing "Drinks" food category — it reuses
       // the category browse screen, it does not create a new catalogue.

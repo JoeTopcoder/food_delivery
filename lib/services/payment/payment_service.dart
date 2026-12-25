@@ -331,6 +331,152 @@ class PaymentService {
     }
   }
 
+  /// Charge a flight fare and present the Stripe Payment Sheet.
+  ///
+  /// Flights are priced by Duffel in their own currency (usually USD), so this
+  /// charges [currency]/[amount] directly — no JMD conversion — using the
+  /// `flight` transaction type, which the stripe-payment function treats as a
+  /// non-order charge (no order row required). Returns the Stripe
+  /// paymentIntentId on success, or null if the user cancels the sheet.
+  Future<String?> presentFlightStripeSheet({
+    required double amount,
+    required String currency,
+    String? customerEmail,
+    String? customerName,
+  }) async {
+    // A reference used only as Stripe metadata (no order row is looked up).
+    final ref = 'flight_${DateTime.now().millisecondsSinceEpoch}';
+    try {
+      final response = await _invokeStripeFunction(
+        AppConstants.stripePaymentFunction,
+        body: {
+          'action': 'create_payment_intent',
+          'orderId': ref,
+          'amount': amount,
+          'email': customerEmail ?? '',
+          'name': customerName ?? '',
+          'type': 'flight',
+          'currency': currency.toLowerCase(),
+        },
+      );
+      final data = response.data;
+      if (data is! Map || data['error'] != null) {
+        throw Exception(_stripeErrorMessage(data is Map ? data['error'] : 'Payment setup failed.'));
+      }
+      final clientSecret = data['clientSecret'] as String?;
+      final paymentIntentId = data['paymentIntentId'] as String?;
+      if (clientSecret == null || paymentIntentId == null) {
+        throw Exception('Payment session is incomplete.');
+      }
+
+      if (Stripe.publishableKey.isEmpty) {
+        final key = AppConstants.stripePublishableKey;
+        if (key.isNotEmpty) {
+          Stripe.publishableKey = key;
+          Stripe.merchantIdentifier = AppConstants.stripeMerchantId;
+          await Stripe.instance.applySettings();
+        }
+      }
+      await Stripe.instance.initPaymentSheet(
+        paymentSheetParameters: SetupPaymentSheetParameters(
+          paymentIntentClientSecret: clientSecret,
+          customerId: data['customerId'] as String?,
+          customerEphemeralKeySecret: data['ephemeralKey'] as String?,
+          merchantDisplayName: AppConstants.cardMerchantName,
+          style: ThemeMode.system,
+          billingDetails: BillingDetails(
+            email: customerEmail,
+            name: customerName,
+          ),
+        ),
+      );
+      await Stripe.instance.presentPaymentSheet();
+      return paymentIntentId;
+    } on StripeException catch (e) {
+      if (e.error.code == FailureCode.Canceled) {
+        AppLogger.info('Flight Stripe payment cancelled by user');
+        return null;
+      }
+      AppLogger.error('Flight Stripe payment error: ${e.error.localizedMessage}');
+      throw Exception(_stripeErrorMessage(e.error.localizedMessage));
+    } catch (e) {
+      AppLogger.error('Flight Stripe payment sheet error: $e');
+      throw Exception(_stripeErrorMessage(e));
+    }
+  }
+
+  /// Charge a pharmacy OTC order with a fresh card via the Stripe Payment Sheet.
+  ///
+  /// Uses the `pharmacy_otc` non-order charge type (no `orders` row exists — the
+  /// charge is tracked only as Stripe metadata against the pharmacy order id).
+  /// [amount] is the JMD total; the edge function charges it in JMD. Returns the
+  /// Stripe paymentIntentId on success, or null if the user cancels the sheet.
+  Future<String?> presentPharmacyStripeSheet({
+    required String pharmacyOrderId,
+    required double amount,
+    String? customerEmail,
+    String? customerName,
+  }) async {
+    try {
+      final response = await _invokeStripeFunction(
+        AppConstants.stripePaymentFunction,
+        body: {
+          'action': 'create_payment_intent',
+          'orderId': pharmacyOrderId,
+          'amount': amount,
+          'email': customerEmail ?? '',
+          'name': customerName ?? '',
+          'type': 'pharmacy_otc',
+          'currency': AppConstants.currencyCode.toLowerCase(),
+        },
+      );
+      final data = response.data;
+      if (data is! Map || data['error'] != null) {
+        throw Exception(_stripeErrorMessage(
+            data is Map ? data['error'] : 'Payment setup failed.'));
+      }
+      final clientSecret = data['clientSecret'] as String?;
+      final paymentIntentId = data['paymentIntentId'] as String?;
+      if (clientSecret == null || paymentIntentId == null) {
+        throw Exception('Payment session is incomplete.');
+      }
+
+      if (Stripe.publishableKey.isEmpty) {
+        final key = AppConstants.stripePublishableKey;
+        if (key.isNotEmpty) {
+          Stripe.publishableKey = key;
+          Stripe.merchantIdentifier = AppConstants.stripeMerchantId;
+          await Stripe.instance.applySettings();
+        }
+      }
+      await Stripe.instance.initPaymentSheet(
+        paymentSheetParameters: SetupPaymentSheetParameters(
+          paymentIntentClientSecret: clientSecret,
+          customerId: data['customerId'] as String?,
+          customerEphemeralKeySecret: data['ephemeralKey'] as String?,
+          merchantDisplayName: AppConstants.cardMerchantName,
+          style: ThemeMode.system,
+          billingDetails: BillingDetails(
+            email: customerEmail,
+            name: customerName,
+          ),
+        ),
+      );
+      await Stripe.instance.presentPaymentSheet();
+      return paymentIntentId;
+    } on StripeException catch (e) {
+      if (e.error.code == FailureCode.Canceled) {
+        AppLogger.info('Pharmacy Stripe payment cancelled by user');
+        return null;
+      }
+      AppLogger.error('Pharmacy Stripe payment error: ${e.error.localizedMessage}');
+      throw Exception(_stripeErrorMessage(e.error.localizedMessage));
+    } catch (e) {
+      AppLogger.error('Pharmacy Stripe payment sheet error: $e');
+      throw Exception(_stripeErrorMessage(e));
+    }
+  }
+
   /// Create an unconfirmed PaymentIntent for a saved card so the Flutter SDK
   /// can confirm it client-side with CVC re-collection.
   /// Pass [type] = 'wallet_topup' to skip the order-table lookup.

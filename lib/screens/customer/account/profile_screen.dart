@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' hide User;
 import '../../../providers/auth_user/auth_provider.dart';
 import '../../../providers/auth_user/user_provider.dart';
 import '../../../providers/catalog/restaurant_staff_provider.dart';
+import '../../../modules/pharmacy/providers/pharmacy_providers.dart';
 import '../../../utils/friendly_error.dart';
 import '../../../utils/app_feedback_widgets.dart';
 import 'package:food_driver/config/app_constants.dart';
@@ -40,6 +41,9 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
     // invite (or are already staff) — never to regular customers.
     final hasPendingInvite =
         ref.watch(hasPendingStaffInviteProvider).valueOrNull ?? false;
+    // Shown only to users who own/staff a pharmacy — gates the pharmacist console.
+    final managesPharmacy =
+        ref.watch(managesPharmacyProvider).valueOrNull ?? false;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -125,6 +129,16 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                             sub: 'Join a restaurant as staff',
                             onTap: () => Navigator.of(context)
                                 .pushNamed('/accept-staff-invite'),
+                          ),
+                        // Pharmacy owners/staff reach their console here.
+                        if (managesPharmacy)
+                          _MenuItem(
+                            icon: Icons.local_pharmacy_rounded,
+                            color: const Color(0xFF0E7A5F),
+                            title: 'Pharmacy Dashboard',
+                            sub: 'Review prescriptions, quote & release orders',
+                            onTap: () => Navigator.of(context)
+                                .pushNamed('/pharmacy-dashboard'),
                           ),
                         _MenuItem(
                           icon: Icons.workspace_premium_rounded,

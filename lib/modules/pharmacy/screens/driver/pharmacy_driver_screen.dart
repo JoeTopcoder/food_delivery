@@ -90,6 +90,36 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
     }
   }
 
+  Future<void> _reportFailure() async {
+    final result = await showModalBottomSheet<({String reason, bool ret})>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => const _FailureSheet(),
+    );
+    if (result == null) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(pharmacyServiceProvider).reportDeliveryFailure(
+            widget.delivery.id,
+            result.reason,
+            requiresReturn: result.ret,
+          );
+      if (mounted) {
+        AppSnackbar.success(
+            context, result.ret ? 'Marked for return' : 'Delivery marked failed');
+      }
+      ref.invalidate(driverDeliveriesProvider);
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<String?> _askPin(String label) {
     final ctrl = TextEditingController();
     return showDialog<String>(
@@ -166,6 +196,17 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
             _actionButton('Confirm pickup (PIN)', () => _enterPin(pickup: true))
           else if (d.awaitingHandover)
             _actionButton('Confirm delivery (PIN)', () => _enterPin(pickup: false)),
+          if (d.awaitingPickup || d.awaitingHandover)
+            Align(
+              alignment: Alignment.center,
+              child: TextButton.icon(
+                onPressed: _busy ? null : _reportFailure,
+                icon: const Icon(Icons.report_problem_outlined,
+                    size: 18, color: Colors.redAccent),
+                label: const Text("Can't complete delivery",
+                    style: TextStyle(color: Colors.redAccent)),
+              ),
+            ),
         ],
       ),
     );
@@ -206,6 +247,119 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
                     fontWeight: FontWeight.w600))),
         Expanded(child: Text(v, style: const TextStyle(fontSize: 12.5))),
       ]),
+    );
+  }
+}
+
+/// Reason sheet for a driver who can't complete a delivery. A common reason can
+/// be tapped, or free text entered. "Package already with me" forces a return.
+class _FailureSheet extends StatefulWidget {
+  const _FailureSheet();
+  @override
+  State<_FailureSheet> createState() => _FailureSheetState();
+}
+
+class _FailureSheetState extends State<_FailureSheet> {
+  static const _reasons = [
+    'Recipient not available',
+    'Wrong / incomplete address',
+    'Recipient refused delivery',
+    'Could not verify recipient',
+    'Safety concern',
+  ];
+  final _other = TextEditingController();
+  String? _picked;
+  bool _requiresReturn = false;
+
+  @override
+  void dispose() {
+    _other.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final insets = MediaQuery.of(context).viewInsets.bottom;
+    final navBar = MediaQuery.of(context).padding.bottom;
+    final reason = (_picked == 'Other' ? _other.text.trim() : _picked) ?? '';
+    final canSubmit = reason.isNotEmpty;
+    return Padding(
+      padding: EdgeInsets.only(bottom: insets),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + navBar),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+            const SizedBox(height: 14),
+            const Text("Can't complete delivery",
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 4),
+            Text('Tell the pharmacy what happened. No medication details needed.',
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
+            const SizedBox(height: 14),
+            for (final r in [..._reasons, 'Other'])
+              InkWell(
+                onTap: () => setState(() => _picked = r),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _picked == r
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                        color: _picked == r ? _green : Colors.grey,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(child: Text(r)),
+                    ],
+                  ),
+                ),
+              ),
+            if (_picked == 'Other')
+              TextField(
+                controller: _other,
+                autofocus: true,
+                maxLength: 200,
+                decoration: const InputDecoration(
+                    labelText: 'Reason', border: OutlineInputBorder()),
+                onChanged: (_) => setState(() {}),
+              ),
+            SwitchListTile(
+              activeThumbColor: _green,
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Package already collected (needs return)'),
+              value: _requiresReturn,
+              onChanged: (v) => setState(() => _requiresReturn = v),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                    backgroundColor: Colors.redAccent,
+                    padding: const EdgeInsets.symmetric(vertical: 14)),
+                onPressed: canSubmit
+                    ? () => Navigator.pop(context,
+                        (reason: reason, ret: _requiresReturn))
+                    : null,
+                child: const Text('Report'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

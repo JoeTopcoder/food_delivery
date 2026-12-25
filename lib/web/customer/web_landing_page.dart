@@ -28,8 +28,8 @@ class WebLandingPage extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _HeroSection(onBrowseFood: onBrowseFood, onSignUp: onSignUp),
-          _PortalCardsSection(onOrderFood: onBrowseFood, onSignIn: onSignIn),
           _FeaturedSection(topAsync: topAsync, onRestaurantTapped: onRestaurantTapped),
+          _PortalCardsSection(onOrderFood: onBrowseFood, onSignIn: onSignIn),
           const _HowItWorksSection(),
           const _StatsBanner(),
           const _FooterSection(),
@@ -66,7 +66,7 @@ class _HeroSection extends StatelessWidget {
           children: [
             if (!isMobile) ...[
               Positioned(right: -60, top: -60, child: _Bubble(260, Colors.white, 0.025)),
-              Positioned(right: 180, bottom: -80, child: _Bubble(180, const Color(0xFFFF6B35), 0.07)),
+              Positioned(right: 180, bottom: -80, child: _Bubble(180, const Color(0xFF155EEF), 0.07)),
               Positioned(left: -40, bottom: 30, child: _Bubble(130, Colors.white, 0.03)),
             ],
             Padding(
@@ -121,15 +121,15 @@ class _HeroLeft extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
           decoration: BoxDecoration(
-            color: const Color(0xFFFF6B35).withValues(alpha: 0.15),
+            color: const Color(0xFF155EEF).withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: const Color(0xFFFF6B35).withValues(alpha: 0.3)),
+            border: Border.all(color: const Color(0xFF155EEF).withValues(alpha: 0.3)),
           ),
           child: const Row(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.bolt, size: 13, color: Color(0xFFFF6B35)),
+            Icon(Icons.bolt, size: 13, color: Color(0xFF155EEF)),
             SizedBox(width: 5),
             Text('Fast Delivery · Cayman Islands',
-                style: TextStyle(color: Color(0xFFFF6B35), fontSize: 12, fontWeight: FontWeight.w600)),
+                style: TextStyle(color: Color(0xFF155EEF), fontSize: 12, fontWeight: FontWeight.w600)),
           ]),
         ),
         SizedBox(height: isMobile ? 14 : 22),
@@ -160,7 +160,7 @@ class _HeroLeft extends StatelessWidget {
                 icon: const Icon(Icons.restaurant_rounded, size: 18),
                 label: const Text('Browse Restaurants', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFF6B35),
+                  backgroundColor: const Color(0xFF155EEF),
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -188,7 +188,7 @@ class _HeroLeft extends StatelessWidget {
               icon: const Icon(Icons.restaurant_rounded, size: 18),
               label: const Text('Browse Restaurants', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFF6B35),
+                backgroundColor: const Color(0xFF155EEF),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 16),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -235,7 +235,7 @@ class _HeroVisual extends StatelessWidget {
   const _HeroVisual();
 
   static const _foods = [
-    (emoji: '🍔', color: Color(0xFFFF6B35), dx: -90.0, dy: -50.0),
+    (emoji: '🍔', color: Color(0xFF155EEF), dx: -90.0, dy: -50.0),
     (emoji: '🍕', color: Color(0xFF10B981), dx: 90.0, dy: -80.0),
     (emoji: '🍜', color: Color(0xFF6366F1), dx: -110.0, dy: 50.0),
     (emoji: '🍗', color: Color(0xFFF59E0B), dx: 100.0, dy: 60.0),
@@ -259,12 +259,15 @@ class _HeroVisual extends StatelessWidget {
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
               ),
-              child: const Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(Icons.fastfood_rounded, color: Color(0xFFFF6B35), size: 48),
-                SizedBox(height: 10),
-                Text('HotBite', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 2)),
-                SizedBox(height: 2),
-                Text('Order. Track. Enjoy.', style: TextStyle(color: Colors.white30, fontSize: 10)),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: Image.asset('assets/images/hotbite_logo.png', width: 84, height: 84, fit: BoxFit.cover),
+                ),
+                const SizedBox(height: 10),
+                const Text('HotBite', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 2)),
+                const SizedBox(height: 2),
+                const Text('Order. Track. Enjoy.', style: TextStyle(color: Colors.white30, fontSize: 10)),
               ]),
             ),
             for (final f in _foods)
@@ -304,7 +307,7 @@ class _PortalCardsSection extends StatelessWidget {
 
       final cards = [
         _PortalCard(
-          gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8C5A)]),
+          gradient: const LinearGradient(colors: [Color(0xFF155EEF), Color(0xFF4C7DF5)]),
           icon: Icons.shopping_bag_rounded,
           badge: 'For Customers',
           title: 'Order Food',
@@ -336,17 +339,6 @@ class _PortalCardsSection extends StatelessWidget {
           ctaIcon: Icons.login_rounded,
           onTap: onSignIn,
         ),
-        _PortalCard(
-          gradient: const LinearGradient(colors: [Color(0xFF1E293B), Color(0xFF0F172A)]),
-          icon: Icons.admin_panel_settings_rounded,
-          badge: 'For Admins',
-          title: 'Admin Panel',
-          subtitle: 'Manage users, restaurants, drivers, orders, and platform settings.',
-          features: const ['Full analytics', 'User management', 'Platform controls'],
-          ctaLabel: 'Admin Login',
-          ctaIcon: Icons.login_rounded,
-          onTap: onSignIn,
-        ),
       ];
 
       Widget cardGrid;
@@ -358,14 +350,13 @@ class _PortalCardsSection extends StatelessWidget {
         cardGrid = Column(children: [
           Row(children: [Expanded(child: cards[0]), const SizedBox(width: 20), Expanded(child: cards[1])]),
           const SizedBox(height: 20),
-          Row(children: [Expanded(child: cards[2]), const SizedBox(width: 20), Expanded(child: cards[3])]),
+          Row(children: [Expanded(child: cards[2]), const SizedBox(width: 20), const Expanded(child: SizedBox())]),
         ]);
       } else {
         cardGrid = Row(children: [
           Expanded(child: cards[0]), const SizedBox(width: 20),
           Expanded(child: cards[1]), const SizedBox(width: 20),
-          Expanded(child: cards[2]), const SizedBox(width: 20),
-          Expanded(child: cards[3]),
+          Expanded(child: cards[2]),
         ]);
       }
 
@@ -582,9 +573,9 @@ class _RestCardState extends State<_RestCard> {
                 image: r.imageUrl != null ? DecorationImage(image: NetworkImage(r.imageUrl!), fit: BoxFit.cover) : null,
               ),
               child: r.imageUrl == null
-                  ? const Center(child: Icon(Icons.storefront_rounded, size: 40, color: Color(0xFFFF6B35)))
+                  ? const Center(child: Icon(Icons.storefront_rounded, size: 40, color: Color(0xFF155EEF)))
                   : Stack(children: [
-                      if (!r.isOpen)
+                      if (!r.isCurrentlyOpen)
                         Container(
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.5),
@@ -695,14 +686,14 @@ class _Step extends StatelessWidget {
         Container(
           width: 76, height: 76,
           decoration: BoxDecoration(
-            color: const Color(0xFFFF6B35).withValues(alpha: 0.1),
+            color: const Color(0xFF155EEF).withValues(alpha: 0.1),
             shape: BoxShape.circle,
           ),
-          child: Icon(icon, color: const Color(0xFFFF6B35), size: 34),
+          child: Icon(icon, color: const Color(0xFF155EEF), size: 34),
         ),
         Container(
           width: 24, height: 24,
-          decoration: const BoxDecoration(color: Color(0xFFFF6B35), shape: BoxShape.circle),
+          decoration: const BoxDecoration(color: Color(0xFF155EEF), shape: BoxShape.circle),
           child: Center(child: Text(num, style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800))),
         ),
       ]),
@@ -741,7 +732,7 @@ class _StatsBanner extends StatelessWidget {
       return Container(
         padding: EdgeInsets.symmetric(horizontal: isMobile ? 24 : 80, vertical: isMobile ? 36 : 52),
         decoration: const BoxDecoration(
-          gradient: LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8C5A)]),
+          gradient: LinearGradient(colors: [Color(0xFF155EEF), Color(0xFF4C7DF5)]),
         ),
         child: isMobile
             ? Wrap(
@@ -800,13 +791,9 @@ class _FooterSection extends StatelessWidget {
       final hPad = isMobile ? 24.0 : 80.0;
 
       final logo = Row(children: [
-        Container(
-          width: 38, height: 38,
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8C5A)]),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: const Icon(Icons.fastfood_rounded, color: Colors.white, size: 20),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Image.asset('assets/images/hotbite_logo.png', width: 38, height: 38, fit: BoxFit.cover),
         ),
         const SizedBox(width: 10),
         const Text('HotBite', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900, letterSpacing: 1)),

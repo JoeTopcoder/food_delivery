@@ -16,6 +16,24 @@ final driverPayTiersProvider =
       .toList();
 });
 
+/// The driver's ACTUAL pay for a delivery of (distanceKm, deliveryFee), via the
+/// same `resolve_driver_pay` DB resolver that the payout trigger uses — so the
+/// amount a driver sees before accepting an order matches what they're paid on
+/// delivery (tiered: flat JMD or percent-of-fee, not a flat 80% estimate).
+/// Returns null on error; callers fall back to their own estimate.
+final resolvedDriverPayProvider = FutureProvider.autoDispose
+    .family<double?, ({double? distanceKm, double deliveryFee})>((ref, key) async {
+  try {
+    final res = await SupabaseConfig.client.rpc('resolve_driver_pay', params: {
+      'p_distance_km': key.distanceKm,
+      'p_delivery_fee': key.deliveryFee,
+    });
+    return (res as num?)?.toDouble();
+  } catch (_) {
+    return null;
+  }
+});
+
 class DriverPayService {
   static Future<void> addTier({
     required double minKm,

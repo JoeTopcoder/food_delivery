@@ -26,7 +26,7 @@ class _WebCustomerRestaurantPageState extends ConsumerState<WebCustomerRestauran
 
   @override
   Widget build(BuildContext context) {
-    final menuAsync = ref.watch(restaurantMenuProvider(widget.restaurant.id));
+    final menuAsync = ref.watch(restaurantMenuWithOptionsProvider(widget.restaurant.id));
     final r = widget.restaurant;
 
     return Column(
@@ -40,7 +40,7 @@ class _WebCustomerRestaurantPageState extends ConsumerState<WebCustomerRestauran
             loading: () => const AppLoadingIndicator(),
             error: (e, _) => AppErrorState(
               message: friendlyError(e),
-              onRetry: () => ref.invalidate(restaurantMenuProvider(r.id)),
+              onRetry: () => ref.invalidate(restaurantMenuWithOptionsProvider(r.id)),
             ),
             data: (items) {
               if (items.isEmpty) {
@@ -60,6 +60,24 @@ class _WebCustomerRestaurantPageState extends ConsumerState<WebCustomerRestauran
               }
 
               final filtered = items.where((i) => i.category == _selectedCategory).toList();
+
+              final isMobile = MediaQuery.of(context).size.width < 760;
+
+              if (isMobile) {
+                // Phone layout: horizontal category chips on top, single/double
+                // column grid below — avoids the squeezed-sliver cards.
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _CategoryChips(
+                      categories: categories,
+                      selected: _selectedCategory,
+                      onSelect: (c) => setState(() => _selectedCategory = c),
+                    ),
+                    Expanded(child: _MenuGrid(items: filtered, restaurant: r)),
+                  ],
+                );
+              }
 
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -139,7 +157,7 @@ class _RestaurantHero extends StatelessWidget {
                       : null,
                 ),
                 child: r.imageUrl == null
-                    ? const Icon(Icons.storefront_rounded, size: 36, color: Color(0xFFFF6B35))
+                    ? const Icon(Icons.storefront_rounded, size: 36, color: Color(0xFF155EEF))
                     : null,
               ),
               const SizedBox(width: 16),
@@ -171,10 +189,10 @@ class _RestaurantHero extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: r.isOpen ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                  color: r.isCurrentlyOpen ? const Color(0xFF10B981) : const Color(0xFFEF4444),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: Text(r.isOpen ? 'Open Now' : 'Closed', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                child: Text(r.isCurrentlyOpen ? 'Open Now' : 'Closed', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
               ),
             ],
           ),
@@ -213,16 +231,16 @@ class _CategorySidebar extends StatelessWidget {
               margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFFFF6B35).withValues(alpha: 0.1) : Colors.transparent,
+                color: isSelected ? const Color(0xFF155EEF).withValues(alpha: 0.1) : Colors.transparent,
                 borderRadius: BorderRadius.circular(10),
-                border: isSelected ? Border.all(color: const Color(0xFFFF6B35).withValues(alpha: 0.3)) : null,
+                border: isSelected ? Border.all(color: const Color(0xFF155EEF).withValues(alpha: 0.3)) : null,
               ),
               child: Text(
                 cat,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                  color: isSelected ? const Color(0xFFFF6B35) : const Color(0xFF64748B),
+                  color: isSelected ? const Color(0xFF155EEF) : const Color(0xFF64748B),
                 ),
               ),
             ),
@@ -242,16 +260,75 @@ class _MenuGrid extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final width = MediaQuery.of(context).size.width;
+    // Pick a column count that keeps each card wide enough to show text.
+    final crossAxisCount = width < 480
+        ? 2
+        : width < 760
+            ? 2
+            : width < 1100
+                ? 3
+                : 4;
     return GridView.builder(
-      padding: const EdgeInsets.all(20),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        childAspectRatio: 1.1,
-        crossAxisSpacing: 16,
-        mainAxisSpacing: 16,
+      padding: EdgeInsets.all(width < 760 ? 12 : 20),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        childAspectRatio: width < 760 ? 0.78 : 1.1,
+        crossAxisSpacing: width < 760 ? 12 : 16,
+        mainAxisSpacing: width < 760 ? 12 : 16,
       ),
       itemCount: items.length,
       itemBuilder: (_, i) => _MenuItemCard(item: items[i]),
+    );
+  }
+}
+
+// ── Category chips (mobile) ────────────────────────────────────────────────────
+
+class _CategoryChips extends StatelessWidget {
+  final List<String> categories;
+  final String selected;
+  final ValueChanged<String> onSelect;
+
+  const _CategoryChips({required this.categories, required this.selected, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 52,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9), width: 1)),
+      ),
+      child: ListView.builder(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        itemCount: categories.length,
+        itemBuilder: (_, i) {
+          final cat = categories[i];
+          final isSelected = cat == selected;
+          return GestureDetector(
+            onTap: () => onSelect(cat),
+            child: Container(
+              margin: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: isSelected ? const Color(0xFF155EEF) : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                cat,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: isSelected ? Colors.white : const Color(0xFF64748B),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -270,7 +347,27 @@ class _MenuItemCardState extends ConsumerState<_MenuItemCard> {
   bool _hover = false;
   int _qty = 0;
 
+  bool get _hasOptions =>
+      widget.item.optionGroups.isNotEmpty || (widget.item.sides?.isNotEmpty ?? false);
+
+  Future<void> _addCustomized() async {
+    final selected = await showDialog<({Map<String, List<OptionChoice>> options, List<MenuItemSide> sides})>(
+      context: context,
+      builder: (_) => _ItemCustomizeDialog(item: widget.item),
+    );
+    if (selected == null) return;
+    ref.read(cartProvider.notifier).addItem(widget.item, options: selected.options, sides: selected.sides);
+    if (!mounted) return;
+    setState(() => _qty = _cartQtyForItem());
+    AppSnackbar.success(context, '${widget.item.name} added to cart');
+  }
+
+  int _cartQtyForItem() => ref.read(cartProvider)
+      .where((c) => c.menuItem.id == widget.item.id)
+      .fold<int>(0, (s, c) => s + c.quantity);
+
   void _increment() {
+    if (_hasOptions) { _addCustomized(); return; }
     ref.read(cartProvider.notifier).addItem(widget.item);
     setState(() => _qty++);
   }
@@ -289,10 +386,8 @@ class _MenuItemCardState extends ConsumerState<_MenuItemCard> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Sync with actual cart state
-    final cart = ref.read(cartProvider);
-    final existing = cart.where((c) => c.menuItem.id == widget.item.id);
-    _qty = existing.isEmpty ? 0 : existing.first.quantity;
+    // Sync with actual cart state (sum across all configured lines of this item)
+    _qty = _cartQtyForItem();
   }
 
   @override
@@ -334,7 +429,7 @@ class _MenuItemCardState extends ConsumerState<_MenuItemCard> {
                         : null,
                   ),
                   child: item.imageUrl == null
-                      ? Center(child: Icon(Icons.fastfood_rounded, size: 36, color: unavailable ? const Color(0xFFCBD5E1) : const Color(0xFFFF6B35)))
+                      ? Center(child: Icon(Icons.fastfood_rounded, size: 36, color: unavailable ? const Color(0xFFCBD5E1) : const Color(0xFF155EEF)))
                       : null,
                 ),
                 if (unavailable)
@@ -385,7 +480,11 @@ class _MenuItemCardState extends ConsumerState<_MenuItemCard> {
                             Text('${AppConstants.currencySymbol}${item.price.toStringAsFixed(2)}',
                                 style: const TextStyle(fontSize: 11, color: Color(0xFFCBD5E1), decoration: TextDecoration.lineThrough)),
                         ]),
-                        if (!unavailable) _QtyControl(qty: _qty, onIncrement: _increment, onDecrement: _decrement),
+                        if (!unavailable)
+                          if (_hasOptions)
+                            _CustomizeControl(qty: _qty, onTap: _addCustomized)
+                          else
+                            _QtyControl(qty: _qty, onIncrement: _increment, onDecrement: _decrement),
                       ],
                     ),
                   ],
@@ -415,7 +514,7 @@ class _QtyControl extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            color: const Color(0xFFFF6B35),
+            color: const Color(0xFF155EEF),
             borderRadius: BorderRadius.circular(20),
           ),
           child: const Row(mainAxisSize: MainAxisSize.min, children: [
@@ -429,15 +528,15 @@ class _QtyControl extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFFFF6B35).withValues(alpha: 0.1),
+        color: const Color(0xFF155EEF).withValues(alpha: 0.1),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFFF6B35).withValues(alpha: 0.3)),
+        border: Border.all(color: const Color(0xFF155EEF).withValues(alpha: 0.3)),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         _CircleBtn(icon: Icons.remove_rounded, onTap: onDecrement),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Text('$qty', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFFFF6B35))),
+          child: Text('$qty', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF155EEF))),
         ),
         _CircleBtn(icon: Icons.add_rounded, onTap: onIncrement),
       ]),
@@ -456,8 +555,223 @@ class _CircleBtn extends StatelessWidget {
       onTap: onTap,
       child: Container(
         width: 28, height: 28,
-        decoration: const BoxDecoration(color: Color(0xFFFF6B35), shape: BoxShape.circle),
+        decoration: const BoxDecoration(color: Color(0xFF155EEF), shape: BoxShape.circle),
         child: Icon(icon, size: 14, color: Colors.white),
+      ),
+    );
+  }
+}
+
+// ── Customize control (for items with option groups) ───────────────────────────
+
+class _CustomizeControl extends StatelessWidget {
+  final int qty;
+  final VoidCallback onTap;
+  const _CustomizeControl({required this.qty, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: const Color(0xFF155EEF),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.tune_rounded, size: 14, color: Colors.white),
+          const SizedBox(width: 4),
+          Text(qty > 0 ? 'Add ($qty)' : 'Customize', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+        ]),
+      ),
+    );
+  }
+}
+
+// ── Item customize dialog (option groups) ───────────────────────────────────────
+
+class _ItemCustomizeDialog extends StatefulWidget {
+  final MenuItem item;
+  const _ItemCustomizeDialog({required this.item});
+
+  @override
+  State<_ItemCustomizeDialog> createState() => _ItemCustomizeDialogState();
+}
+
+class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
+  // groupId -> selected choices
+  final Map<String, List<OptionChoice>> _selected = {};
+  // selected add-on sides (extras / drinks)
+  final List<MenuItemSide> _selectedSides = [];
+
+  @override
+  void initState() {
+    super.initState();
+    // Default-select the first available choice of each required single-select
+    // group (e.g. "Select Size → Regular"), matching the mobile sheet.
+    for (final g in widget.item.optionGroups) {
+      if (g.isRequired && g.isSingleSelect) {
+        final avail = g.choices.where((c) => c.isAvailable).toList();
+        if (avail.isNotEmpty) _selected[g.id] = [avail.first];
+      }
+    }
+  }
+
+  void _toggleSide(MenuItemSide s) {
+    setState(() {
+      if (_selectedSides.any((x) => x.id == s.id)) {
+        _selectedSides.removeWhere((x) => x.id == s.id);
+      } else {
+        _selectedSides.add(s);
+      }
+    });
+  }
+
+  void _toggle(OptionGroup g, OptionChoice c) {
+    setState(() {
+      final cur = _selected[g.id] ?? [];
+      if (g.isSingleSelect) {
+        _selected[g.id] = [c];
+      } else {
+        if (cur.any((x) => x.id == c.id)) {
+          _selected[g.id] = cur.where((x) => x.id != c.id).toList();
+        } else if (cur.length < g.maxSelections) {
+          _selected[g.id] = [...cur, c];
+        }
+      }
+    });
+  }
+
+  bool _isChosen(OptionGroup g, OptionChoice c) =>
+      (_selected[g.id] ?? []).any((x) => x.id == c.id);
+
+  double get _addOnTotal =>
+      _selected.values.expand((l) => l).fold(0.0, (s, c) => s + c.price) +
+      _selectedSides.fold(0.0, (s, x) => s + x.price);
+
+  String? get _missingRequired {
+    for (final g in widget.item.optionGroups) {
+      if (g.isRequired && (_selected[g.id] ?? []).isEmpty) return g.name;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final groups = [...item.optionGroups]..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    final total = item.discountedPrice + _addOnTotal;
+    final missing = _missingRequired;
+
+    return Dialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: SizedBox(
+        width: 440,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 12, 0),
+            child: Row(children: [
+              Expanded(child: Text(item.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)))),
+              IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
+            ]),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final g in groups) ...[
+                  Row(children: [
+                    Text(g.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF1E293B))),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: g.isRequired ? const Color(0xFFFEE2E2) : const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        g.isRequired ? 'Required' : (g.isSingleSelect ? 'Pick 1' : 'Up to ${g.maxSelections}'),
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: g.isRequired ? const Color(0xFFDC2626) : const Color(0xFF64748B)),
+                      ),
+                    ),
+                  ]),
+                  const SizedBox(height: 6),
+                  ...g.choices.where((c) => c.isAvailable).map((c) {
+                    final chosen = _isChosen(g, c);
+                    return InkWell(
+                      onTap: () => _toggle(g, c),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                        child: Row(children: [
+                          Icon(
+                            g.isSingleSelect
+                                ? (chosen ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded)
+                                : (chosen ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded),
+                            size: 20, color: chosen ? const Color(0xFF155EEF) : const Color(0xFFCBD5E1),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(c.name, style: const TextStyle(fontSize: 14, color: Color(0xFF334155)))),
+                          if (c.price > 0)
+                            Text('+${AppConstants.currencySymbol}${c.price.toStringAsFixed(2)}',
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+                        ]),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 14),
+                ],
+                // Add-on sides (extras / drinks)
+                if ((item.sides ?? []).where((s) => s.isAvailable).isNotEmpty) ...[
+                  const Text('Add-ons', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF1E293B))),
+                  const SizedBox(height: 6),
+                  ...item.sides!.where((s) => s.isAvailable).map((s) {
+                    final chosen = _selectedSides.any((x) => x.id == s.id);
+                    return InkWell(
+                      onTap: () => _toggleSide(s),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                        child: Row(children: [
+                          Icon(chosen ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
+                              size: 20, color: chosen ? const Color(0xFF155EEF) : const Color(0xFFCBD5E1)),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(s.name, style: const TextStyle(fontSize: 14, color: Color(0xFF334155)))),
+                          if (s.price > 0)
+                            Text('+${AppConstants.currencySymbol}${s.price.toStringAsFixed(2)}',
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF64748B))),
+                        ]),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 14),
+                ],
+              ]),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: missing != null ? null : () => Navigator.pop(context, (options: _selected, sides: _selectedSides)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF155EEF),
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: const Color(0xFFCBD5E1),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
+                ),
+                child: Text(
+                  missing != null ? 'Select $missing' : 'Add to Cart  •  ${AppConstants.currencySymbol}${total.toStringAsFixed(2)}',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ),
+        ]),
       ),
     );
   }

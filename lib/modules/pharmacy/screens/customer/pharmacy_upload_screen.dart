@@ -2,102 +2,191 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import '../../../../utils/app_feedback_widgets.dart';
 import '../../../../utils/friendly_error.dart';
 import '../../models/pharmacy_models.dart';
 import '../../providers/pharmacy_providers.dart';
 import '../../services/pharmacy_service.dart';
+import 'pharmacy_ui.dart';
 
-/// Prescription upload wizard: patient → pharmacy → upload pages → attest & submit.
-/// Writes to the live pharmacy_* tables and calls submit_pharmacy_prescription.
-/// No medication data is collected here — this is a review request only.
+/// Prescription upload — a two-step flow matching the HotBite Pharmacy design:
+///   1. Send prescription  — capture clear photos / a PDF of each page
+///   2. Who is it for?      — patient details + consent, then submit
+/// The draft + document uploads + submit_pharmacy_prescription all commit on the
+/// final "Send" so nothing is written until the customer consents. No medication
+/// data is collected — a pharmacist reviews the actual prescription image.
 class PharmacyUploadScreen extends ConsumerStatefulWidget {
-  const PharmacyUploadScreen({super.key});
+  const PharmacyUploadScreen({super.key, this.pharmacy});
+
+  /// The storefront pharmacy. When null the first live pharmacy is used.
+  final Pharmacy? pharmacy;
 
   @override
   ConsumerState<PharmacyUploadScreen> createState() => _PharmacyUploadScreenState();
 }
 
 class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
-  static const _green = Color(0xFF0E9F6E);
-
-  int _step = 0; // 0 patient, 1 pharmacy, 2 upload, 3 review
-  PatientProfile? _patient;
-  Pharmacy? _pharmacy;
-  Prescription? _draft;
+  int _step = 0; // 0 = photos, 1 = patient + consent
   final List<_Page> _pages = [];
-  bool _attested = false;
+  bool _forSelf = true;
+
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _allergies = TextEditingController();
+  final _otherMeds = TextEditingController();
+  DateTime? _dob;
+
+  bool _consentShare = false;
+  bool _consentCall = false;
   bool _busy = false;
-  bool _submitted = false;
 
   final _picker = ImagePicker();
-
   PharmacyService get _svc => ref.read(pharmacyServiceProvider);
+
+  Pharmacy? get _pharmacy =>
+      widget.pharmacy ??
+      (ref.read(livePharmaciesProvider).valueOrNull?.isNotEmpty == true
+          ? ref.read(livePharmaciesProvider).value!.first
+          : null);
 
   @override
   void dispose() {
-    // Best-effort cleanup of an abandoned, unsubmitted draft.
-    if (!_submitted && _draft != null) {
-      _svc.discardDraft(_draft!.id);
-    }
+    _name.dispose();
+    _phone.dispose();
+    _allergies.dispose();
+    _otherMeds.dispose();
     super.dispose();
   }
 
-  Future<void> _ensureDraft() async {
-    if (_draft != null || _patient == null) return;
-    _draft = await _svc.createDraft(
-      patientId: _patient!.id,
-      pharmacyId: _pharmacy?.id,
+  String get _pharmacyName => _pharmacy?.businessName ?? 'Pharmacy';
+
+  // ── page capture (held locally, uploaded on submit) ────────────────────────
+  Future<void> _addPageSheet() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Pharm.card,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            _sheetOption(ctx, Icons.photo_camera_rounded, 'Take a photo', 'camera'),
+            _sheetOption(ctx, Icons.photo_library_rounded, 'Choose from gallery', 'gallery'),
+            _sheetOption(ctx, Icons.picture_as_pdf_rounded, 'Attach a PDF or file', 'pdf'),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (choice == 'camera') {
+      await _pickImage(ImageSource.camera);
+    } else if (choice == 'gallery') {
+      await _pickImage(ImageSource.gallery);
+    } else if (choice == 'pdf') {
+      await _pickPdf();
+    }
+  }
+
+  Widget _sheetOption(BuildContext ctx, IconData icon, String label, String value) {
+    return ListTile(
+      leading: Icon(icon, color: Pharm.green),
+      title: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, color: Pharm.ink)),
+      onTap: () => Navigator.pop(ctx, value),
     );
   }
 
-  Future<void> _pick(ImageSource source) async {
+  Future<void> _pickImage(ImageSource source) async {
     try {
-      final x = await _picker.pickImage(
-          source: source, imageQuality: 85, maxWidth: 2200);
+      final x = await _picker.pickImage(source: source, imageQuality: 85, maxWidth: 2200);
       if (x == null) return;
-      setState(() => _busy = true);
-      await _ensureDraft();
-      final file = File(x.path);
-      final path = await _svc.uploadDocument(
-        prescriptionId: _draft!.id,
-        file: file,
-        pageNo: _pages.length + 1,
-      );
-      setState(() => _pages.add(_Page(file: file, storagePath: path)));
+      setState(() => _pages.add(_Page(file: File(x.path))));
     } catch (e) {
       if (mounted) AppSnackbar.error(context, friendlyError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _removePage(_Page p) async {
-    setState(() => _busy = true);
+  Future<void> _pickPdf() async {
     try {
-      await _svc.removeDocument(_draft!.id, p.storagePath);
-      setState(() => _pages.remove(p));
+      final result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png'],
+      );
+      if (result.isEmpty) return;
+      final picked = result.first;
+      final path = picked.path;
+      if (path == null) return;
+      final ext = (picked.extension ?? '').toLowerCase();
+      const allowed = {'pdf', 'jpg', 'jpeg', 'png'};
+      if (!allowed.contains(ext)) {
+        if (mounted) AppSnackbar.error(context, 'Only PDF or image files are allowed');
+        return;
+      }
+      if ((await picked.length() ?? 0) > 15 * 1024 * 1024) {
+        if (mounted) AppSnackbar.error(context, 'File is too large (max 15 MB)');
+        return;
+      }
+      setState(() => _pages.add(_Page(file: File(path), isPdf: ext == 'pdf')));
     } catch (e) {
       if (mounted) AppSnackbar.error(context, friendlyError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  // ── submit (resolve patient → draft → upload pages → attest & submit) ───────
+  Future<PatientProfile> _resolvePatient() async {
+    if (_forSelf) {
+      final existing = await _svc.myPatients();
+      final self = existing.where((p) => p.isSelf).toList();
+      if (self.isNotEmpty) return self.first;
+      return _svc.addPatient(
+        fullName: _name.text.trim().isEmpty ? 'Myself' : _name.text.trim(),
+        relationship: 'self',
+        dateOfBirth: _dob,
+        contactPhone: _phone.text,
+      );
+    }
+    return _svc.addPatient(
+      fullName: _name.text.trim(),
+      relationship: 'dependent',
+      dateOfBirth: _dob,
+      contactPhone: _phone.text,
+    );
   }
 
   Future<void> _submit() async {
-    if (!_attested) {
-      AppSnackbar.info(context, 'Please confirm the authorization to continue.');
+    if (!_consentShare) {
+      AppSnackbar.info(context, 'Please tick the first box so we can send it.');
+      return;
+    }
+    if (_name.text.trim().isEmpty) {
+      AppSnackbar.info(context, 'Enter the patient name as on the prescription.');
+      return;
+    }
+    final pharmacy = _pharmacy;
+    if (pharmacy == null) {
+      AppSnackbar.error(context, 'No pharmacy is available right now.');
       return;
     }
     setState(() => _busy = true);
+    Prescription? draft;
     try {
-      final rx = await _svc.attestAndSubmit(
-        prescriptionId: _draft!.id,
-        pharmacyId: _pharmacy?.id,
-      );
-      _submitted = true;
+      final patient = await _resolvePatient();
+      draft = await _svc.createDraft(patientId: patient.id, pharmacyId: pharmacy.id);
+      var pageNo = 1;
+      for (final p in _pages) {
+        await _svc.uploadDocument(
+          prescriptionId: draft.id,
+          file: p.file,
+          pageNo: pageNo++,
+          contentType: p.isPdf ? 'application/pdf' : 'image/jpeg',
+        );
+      }
+      final rx = await _svc.attestAndSubmit(prescriptionId: draft.id, pharmacyId: pharmacy.id);
       if (mounted) _showSuccess(rx);
     } catch (e) {
+      if (draft != null) _svc.discardDraft(draft.id);
       if (mounted) AppSnackbar.error(context, friendlyError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -109,147 +198,403 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        backgroundColor: Pharm.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: Row(children: const [
-          Icon(Icons.check_circle_rounded, color: _green),
-          SizedBox(width: 8),
-          Text('Submitted'),
+          Icon(Icons.check_circle_rounded, color: Pharm.green, size: 28),
+          SizedBox(width: 10),
+          Text('Sent', style: TextStyle(fontWeight: FontWeight.w900, color: Pharm.ink)),
         ]),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('Reference ${rx.referenceNo}',
-                style: const TextStyle(fontWeight: FontWeight.w800)),
+                style: const TextStyle(fontWeight: FontWeight.w800, color: Pharm.ink)),
             const SizedBox(height: 8),
-            const Text(
-                'Your prescription has been submitted. A registered pharmacist '
-                'will review your request and provide a quotation.'),
+            Text(
+              'A $_pharmacyName pharmacist will check your prescription and send '
+              'you a price to approve before you pay.',
+              style: const TextStyle(color: Pharm.muted, height: 1.35),
+            ),
           ],
         ),
         actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-                backgroundColor: _green, foregroundColor: Colors.white),
+          TextButton(
             onPressed: () {
               Navigator.pop(ctx);
-              Navigator.pop(context); // leave the wizard
+              Navigator.pop(context);
             },
-            child: const Text('Done'),
+            child: const Text('Done',
+                style: TextStyle(fontWeight: FontWeight.w800, color: Pharm.rust, fontSize: 16)),
           ),
         ],
       ),
     );
-  }
-
-  bool get _canContinue {
-    switch (_step) {
-      case 0:
-        return _patient != null;
-      case 1:
-        return _pharmacy != null;
-      case 2:
-        return _pages.isNotEmpty;
-      default:
-        return _attested;
-    }
-  }
-
-  void _next() {
-    if (_step < 3) {
-      setState(() => _step++);
-    } else {
-      _submit();
-    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Upload Prescription'),
-        backgroundColor: _green,
-        foregroundColor: Colors.white,
-      ),
-      body: Column(
-        children: [
-          LinearProgressIndicator(
-            value: (_step + 1) / 4,
-            backgroundColor: _green.withValues(alpha: 0.12),
-            valueColor: const AlwaysStoppedAnimation(_green),
-          ),
-          Expanded(child: _buildStep()),
-          _bottomBar(),
-        ],
+    return PharmScaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            _TopBar(
+              title: _step == 0 ? 'Send prescription' : 'Who is it for?',
+              subtitle: '$_pharmacyName, step ${_step + 1} of 2',
+              onBack: () {
+                if (_step == 1) {
+                  setState(() => _step = 0);
+                } else {
+                  Navigator.of(context).maybePop();
+                }
+              },
+            ),
+            Expanded(child: _step == 0 ? _photoStep() : _patientStep()),
+            _bottomBar(),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildStep() {
-    switch (_step) {
-      case 0:
-        return _PatientStep(
-          selected: _patient,
-          onSelect: (p) => setState(() => _patient = p),
-        );
-      case 1:
-        return _PharmacyStep(
-          selected: _pharmacy,
-          onSelect: (p) => setState(() => _pharmacy = p),
-        );
-      case 2:
-        return _UploadStep(
-          pages: _pages,
-          busy: _busy,
-          onCamera: () => _pick(ImageSource.camera),
-          onGallery: () => _pick(ImageSource.gallery),
-          onRemove: _removePage,
-        );
-      default:
-        return _ReviewStep(
-          patient: _patient!,
-          pharmacy: _pharmacy!,
-          pageCount: _pages.length,
-          attested: _attested,
-          onAttest: (v) => setState(() => _attested = v),
-        );
-    }
-  }
-
-  Widget _bottomBar() {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            if (_step > 0)
+  // ── Step 1: Send prescription (photos) ─────────────────────────────────────
+  Widget _photoStep() {
+    final hasPages = _pages.isNotEmpty;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      children: [
+        Container(
+          height: 360,
+          decoration: BoxDecoration(
+            color: const Color(0xFF241610),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            children: [
               Expanded(
-                child: OutlinedButton(
-                  onPressed: _busy ? null : () => setState(() => _step--),
-                  child: const Text('Back'),
-                ),
+                child: hasPages
+                    ? _preview(_pages.last)
+                    : const Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.description_rounded, color: Colors.white70, size: 60),
+                            SizedBox(height: 12),
+                            Text('Add a clear photo of your prescription',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.white70, fontSize: 14)),
+                          ],
+                        ),
+                      ),
               ),
-            if (_step > 0) const SizedBox(width: 12),
-            Expanded(
-              flex: 2,
-              child: ElevatedButton(
-                onPressed: (!_canContinue || _busy) ? null : _next,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: _green,
-                  foregroundColor: Colors.white,
+              if (hasPages) ...[
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: BoxDecoration(
+                    color: Pharm.green,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+                      SizedBox(width: 8),
+                      Text('All four corners visible',
+                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                    ],
+                  ),
                 ),
-                child: _busy
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white))
-                    : Text(_step == 3 ? 'Submit request' : 'Continue'),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: PharmOutlineButton(
+                label: hasPages ? 'Retake photo' : 'Take photo',
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        if (hasPages) setState(() => _pages.removeLast());
+                        await _pickImage(ImageSource.camera);
+                      },
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: PharmOutlineButton(
+                label: hasPages ? 'Add another page' : 'Add a file',
+                onPressed: _busy ? null : _addPageSheet,
               ),
             ),
           ],
         ),
+        if (_pages.length > 1) ...[
+          const SizedBox(height: 10),
+          Text('${_pages.length} pages added',
+              style: const TextStyle(color: Pharm.muted, fontWeight: FontWeight.w700)),
+        ],
+        const SizedBox(height: 16),
+        PharmCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              Text('The pharmacist must be able to read', style: Pharm.title),
+              SizedBox(height: 6),
+              Text(
+                "Patient name, doctor's name and signature, the date, and every "
+                'medicine and dose.',
+                style: Pharm.sub,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            'Keep the paper copy. The driver may need to collect it at your door.',
+            style: Pharm.sub,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _preview(_Page p) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: p.isPdf
+          ? Container(
+              color: Colors.white,
+              child: const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.picture_as_pdf_rounded, size: 54, color: Color(0xFFD92D20)),
+                    SizedBox(height: 8),
+                    Text('PDF attached',
+                        style: TextStyle(fontWeight: FontWeight.w800, color: Pharm.ink)),
+                  ],
+                ),
+              ),
+            )
+          : Image.file(p.file, fit: BoxFit.contain, width: double.infinity),
+    );
+  }
+
+  // ── Step 2: Who is it for? ─────────────────────────────────────────────────
+  Widget _patientStep() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      children: [
+        Row(
+          children: [
+            Expanded(child: _toggle('Me', _forSelf, () => setState(() => _forSelf = true))),
+            const SizedBox(width: 12),
+            Expanded(
+                child: _toggle('Someone I care for', !_forSelf,
+                    () => setState(() => _forSelf = false))),
+          ],
+        ),
+        const SizedBox(height: 18),
+        _field('Patient name, as on the prescription', _name,
+            textCapitalization: TextCapitalization.words),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: _dobField()),
+            const SizedBox(width: 12),
+            Expanded(
+                child: _field('Phone', _phone, keyboardType: TextInputType.phone)),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _field('Allergies', _allergies, hint: 'e.g. Penicillin, or None'),
+        const SizedBox(height: 16),
+        _field('Other medicines being taken', _otherMeds, hint: 'or None'),
+        const SizedBox(height: 18),
+        PharmCard(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          child: Column(
+            children: [
+              _consentRow(
+                _consentShare,
+                (v) => setState(() => _consentShare = v),
+                'I agree to HotBite sending this prescription and these health '
+                'details to $_pharmacyName to fill this order.',
+              ),
+              const Divider(height: 1, color: Pharm.field),
+              _consentRow(
+                _consentCall,
+                (v) => setState(() => _consentCall = v),
+                'The pharmacist may call me about it.',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4),
+          child: Text('Drivers never see the prescription or the medicine names.',
+              style: Pharm.sub),
+        ),
+      ],
+    );
+  }
+
+  Widget _toggle(String label, bool selected, VoidCallback onTap) {
+    return Material(
+      color: selected ? Pharm.ink : Pharm.card,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          height: 54,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: selected ? Pharm.ink : Pharm.field),
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: selected ? Colors.white : Pharm.ink)),
+        ),
+      ),
+    );
+  }
+
+  Widget _field(String label, TextEditingController c,
+      {TextInputType? keyboardType,
+      TextCapitalization textCapitalization = TextCapitalization.none,
+      String? hint}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w800, color: Pharm.ink)),
+        const SizedBox(height: 8),
+        TextField(
+          controller: c,
+          keyboardType: keyboardType,
+          textCapitalization: textCapitalization,
+          style: const TextStyle(fontSize: 16, color: Pharm.ink),
+          decoration: InputDecoration(
+            hintText: hint,
+            filled: true,
+            fillColor: Pharm.card,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Pharm.field)),
+            focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: Pharm.green, width: 1.6)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _dobField() {
+    final label = _dob == null
+        ? 'DD / MM / YYYY'
+        : '${_dob!.day.toString().padLeft(2, '0')} / '
+            '${_dob!.month.toString().padLeft(2, '0')} / ${_dob!.year}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Date of birth',
+            style: TextStyle(fontWeight: FontWeight.w800, color: Pharm.ink)),
+        const SizedBox(height: 8),
+        InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () async {
+            final now = DateTime.now();
+            final picked = await showDatePicker(
+              context: context,
+              initialDate: _dob ?? DateTime(now.year - 30),
+              firstDate: DateTime(1900),
+              lastDate: now,
+            );
+            if (picked != null) setState(() => _dob = picked);
+          },
+          child: Container(
+            height: 54,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: Pharm.card,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: Pharm.field),
+            ),
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: 16, color: _dob == null ? Pharm.muted : Pharm.ink)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _consentRow(bool value, ValueChanged<bool> onChanged, String text) {
+    return InkWell(
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: value ? Pharm.green : Colors.transparent,
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: value ? Pharm.green : Pharm.muted, width: 1.6),
+              ),
+              child: value
+                  ? const Icon(Icons.check_rounded, size: 18, color: Colors.white)
+                  : null,
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 14.5, color: Pharm.ink, height: 1.3))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ── bottom action bar ──────────────────────────────────────────────────────
+  Widget _bottomBar() {
+    final onStep0 = _step == 0;
+    final canContinue = onStep0 ? _pages.isNotEmpty : _consentShare;
+    final label = onStep0
+        ? 'Continue'
+        : (_consentShare ? 'Send to pharmacist' : 'Tick the first box to send');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+      child: PharmPrimaryButton(
+        label: label,
+        busy: _busy,
+        onPressed: !canContinue
+            ? null
+            : () {
+                if (onStep0) {
+                  setState(() => _step = 1);
+                } else {
+                  _submit();
+                }
+              },
       ),
     );
   }
@@ -257,397 +602,35 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
 
 class _Page {
   final File file;
-  final String storagePath;
-  const _Page({required this.file, required this.storagePath});
+  final bool isPdf;
+  const _Page({required this.file, this.isPdf = false});
 }
 
-// ── Step 1: patient ──────────────────────────────────────────────────────────
-class _PatientStep extends ConsumerWidget {
-  const _PatientStep({required this.selected, required this.onSelect});
-  final PatientProfile? selected;
-  final ValueChanged<PatientProfile> onSelect;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final patientsAsync = ref.watch(myPatientsProvider);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const _StepTitle('Who is this prescription for?',
-            'Order for yourself or someone you\'re authorized to represent.'),
-        patientsAsync.when(
-          loading: () => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator())),
-          error: (e, _) => Text('Could not load patients: $e',
-              style: const TextStyle(color: Color(0xFFEF4444))),
-          data: (patients) => Column(
-            children: [
-              for (final p in patients)
-                _SelectTile(
-                  title: p.fullName,
-                  subtitle: p.relationshipLabel,
-                  icon: p.isSelf ? Icons.person_rounded : Icons.people_alt_rounded,
-                  selected: selected?.id == p.id,
-                  onTap: () => onSelect(p),
-                ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: () => _addPatient(context, ref),
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Add a patient'),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _addPatient(BuildContext context, WidgetRef ref) async {
-    final nameCtrl = TextEditingController();
-    String relationship = 'self';
-    bool authorized = false;
-    final created = await showModalBottomSheet<PatientProfile>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setM) {
-        final isSelf = relationship == 'self';
-        return Padding(
-          padding: EdgeInsets.only(
-              left: 16,
-              right: 16,
-              top: 16,
-              bottom: 16 + MediaQuery.of(ctx).viewInsets.bottom +
-                  MediaQuery.of(ctx).padding.bottom),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Add a patient',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                    labelText: 'Full name', border: OutlineInputBorder()),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: relationship,
-                decoration: const InputDecoration(
-                    labelText: 'Relationship', border: OutlineInputBorder()),
-                items: const [
-                  DropdownMenuItem(value: 'self', child: Text('Myself')),
-                  DropdownMenuItem(value: 'child', child: Text('Child')),
-                  DropdownMenuItem(value: 'dependent', child: Text('Dependent')),
-                  DropdownMenuItem(value: 'parent', child: Text('Parent')),
-                  DropdownMenuItem(value: 'spouse', child: Text('Spouse')),
-                  DropdownMenuItem(value: 'other', child: Text('Other')),
-                ],
-                onChanged: (v) => setM(() => relationship = v ?? 'self'),
-              ),
-              if (!isSelf) ...[
-                const SizedBox(height: 4),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: authorized,
-                  onChanged: (v) => setM(() => authorized = v ?? false),
-                  title: const Text(
-                      'I am authorized to order on this person\'s behalf',
-                      style: TextStyle(fontSize: 13)),
-                ),
-              ],
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF0E9F6E),
-                      foregroundColor: Colors.white),
-                  onPressed: () async {
-                    if (nameCtrl.text.trim().isEmpty) return;
-                    if (!isSelf && !authorized) {
-                      AppSnackbar.info(ctx, 'Please confirm you are authorized.');
-                      return;
-                    }
-                    try {
-                      final p = await ref.read(pharmacyServiceProvider).addPatient(
-                            fullName: nameCtrl.text,
-                            relationship: relationship,
-                          );
-                      if (ctx.mounted) Navigator.pop(ctx, p);
-                    } catch (e) {
-                      if (ctx.mounted) AppSnackbar.error(ctx, friendlyError(e));
-                    }
-                  },
-                  child: const Text('Save'),
-                ),
-              ),
-            ],
-          ),
-        );
-      }),
-    );
-    if (created != null) {
-      ref.invalidate(myPatientsProvider);
-      onSelect(created);
-    }
-  }
-}
-
-// ── Step 2: pharmacy ─────────────────────────────────────────────────────────
-class _PharmacyStep extends ConsumerWidget {
-  const _PharmacyStep({required this.selected, required this.onSelect});
-  final Pharmacy? selected;
-  final ValueChanged<Pharmacy> onSelect;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pharmaciesAsync = ref.watch(livePharmaciesProvider);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const _StepTitle('Choose a pharmacy',
-            'A registered pharmacist here will review your prescription. Your '
-            'request is not sent to any other pharmacy.'),
-        pharmaciesAsync.when(
-          loading: () => const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator())),
-          error: (e, _) => Text('Could not load pharmacies: $e',
-              style: const TextStyle(color: Color(0xFFEF4444))),
-          data: (pharmacies) {
-            if (pharmacies.isEmpty) {
-              return const Padding(
-                padding: EdgeInsets.all(24),
-                child: Text('No pharmacies are available in your area yet.'),
-              );
-            }
-            return Column(children: [
-              for (final p in pharmacies)
-                _SelectTile(
-                  title: p.businessName,
-                  subtitle: p.address ??
-                      'Responds in ~${p.responseTargetMins} min',
-                  icon: Icons.local_pharmacy_rounded,
-                  selected: selected?.id == p.id,
-                  onTap: () => onSelect(p),
-                ),
-            ]);
-          },
-        ),
-      ],
-    );
-  }
-}
-
-// ── Step 3: upload ───────────────────────────────────────────────────────────
-class _UploadStep extends StatelessWidget {
-  const _UploadStep({
-    required this.pages,
-    required this.busy,
-    required this.onCamera,
-    required this.onGallery,
-    required this.onRemove,
-  });
-  final List<_Page> pages;
-  final bool busy;
-  final VoidCallback onCamera;
-  final VoidCallback onGallery;
-  final ValueChanged<_Page> onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const _StepTitle('Upload your prescription',
-            'Add clear photos of each page. You can add more than one.'),
-        Row(children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: busy ? null : onCamera,
-              icon: const Icon(Icons.photo_camera_rounded),
-              label: const Text('Camera'),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: busy ? null : onGallery,
-              icon: const Icon(Icons.photo_library_rounded),
-              label: const Text('Gallery'),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 16),
-        if (pages.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(
-                child: Text('No pages added yet',
-                    style: TextStyle(color: Color(0xFF9CA3AF)))),
-          )
-        else
-          GridView.count(
-            crossAxisCount: 3,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            children: [
-              for (final p in pages)
-                Stack(fit: StackFit.expand, children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(p.file, fit: BoxFit.cover),
-                  ),
-                  Positioned(
-                    top: 2,
-                    right: 2,
-                    child: GestureDetector(
-                      onTap: busy ? null : () => onRemove(p),
-                      child: const CircleAvatar(
-                        radius: 12,
-                        backgroundColor: Colors.black54,
-                        child: Icon(Icons.close_rounded,
-                            size: 15, color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ]),
-            ],
-          ),
-      ],
-    );
-  }
-}
-
-// ── Step 4: review + attest ──────────────────────────────────────────────────
-class _ReviewStep extends StatelessWidget {
-  const _ReviewStep({
-    required this.patient,
-    required this.pharmacy,
-    required this.pageCount,
-    required this.attested,
-    required this.onAttest,
-  });
-  final PatientProfile patient;
-  final Pharmacy pharmacy;
-  final int pageCount;
-  final bool attested;
-  final ValueChanged<bool> onAttest;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const _StepTitle('Review & submit', 'Confirm the details below.'),
-        _reviewRow('Patient', '${patient.fullName} · ${patient.relationshipLabel}'),
-        _reviewRow('Pharmacy', pharmacy.businessName),
-        _reviewRow('Pages', '$pageCount'),
-        const SizedBox(height: 8),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          value: attested,
-          onChanged: (v) => onAttest(v ?? false),
-          title: const Text(
-            'I confirm this prescription belongs to the patient above and I am '
-            'authorized to submit it.',
-            style: TextStyle(fontSize: 13),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Submitting does not guarantee medication can be dispensed. A '
-          'registered pharmacist reviews every request.',
-          style: TextStyle(
-              fontSize: 11.5, color: Theme.of(context).colorScheme.onSurfaceVariant),
-        ),
-      ],
-    );
-  }
-
-  Widget _reviewRow(String k, String v) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Row(children: [
-          SizedBox(
-              width: 90,
-              child: Text(k,
-                  style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w600))),
-          Expanded(child: Text(v, style: const TextStyle(fontSize: 13))),
-        ]),
-      );
-}
-
-// ── shared bits ──────────────────────────────────────────────────────────────
-class _StepTitle extends StatelessWidget {
-  const _StepTitle(this.title, this.subtitle);
+class _TopBar extends StatelessWidget {
+  const _TopBar({required this.title, required this.subtitle, required this.onBack});
   final String title;
   final String subtitle;
+  final VoidCallback onBack;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Text(title,
-              style: const TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: -0.3)),
-          const SizedBox(height: 4),
-          Text(subtitle,
-              style: TextStyle(
-                  fontSize: 12.5,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  height: 1.35)),
+          PharmBackButton(onTap: onBack),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Pharm.h2),
+                Text(subtitle, style: const TextStyle(fontSize: 13.5, color: Pharm.muted)),
+              ],
+            ),
+          ),
         ],
-      ),
-    );
-  }
-}
-
-class _SelectTile extends StatelessWidget {
-  const _SelectTile({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  static const _green = Color(0xFF0E9F6E);
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      decoration: BoxDecoration(
-        border: Border.all(
-            color: selected ? _green : scheme.outlineVariant,
-            width: selected ? 2 : 1),
-        borderRadius: BorderRadius.circular(14),
-        color: selected ? _green.withValues(alpha: 0.06) : null,
-      ),
-      child: ListTile(
-        leading: Icon(icon, color: selected ? _green : scheme.onSurfaceVariant),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: selected
-            ? const Icon(Icons.check_circle_rounded, color: _green)
-            : const Icon(Icons.radio_button_unchecked_rounded),
-        onTap: onTap,
       ),
     );
   }

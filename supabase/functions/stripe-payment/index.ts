@@ -194,7 +194,7 @@ Deno.serve(async (request) => {
       );
     }
 
-    const isNonOrder = txnType === "wallet_topup" || txnType === "ride" || txnType === "car_service" || txnType === "food_pre_charge" || txnType === "tip";
+    const isNonOrder = txnType === "wallet_topup" || txnType === "ride" || txnType === "car_service" || txnType === "food_pre_charge" || txnType === "tip" || txnType === "flight" || txnType === "pharmacy_otc";
     const isMultiRestaurant = txnType === "multi_restaurant_order";
 
     // Multi-restaurant pre-order PI: no order exists yet — skip order lookup.
@@ -254,6 +254,8 @@ Deno.serve(async (request) => {
             ? `Car service booking ${orderId}`
             : txnType === "tip"
             ? `Driver tip ${orderId}`
+            : txnType === "pharmacy_otc"
+            ? `Pharmacy order ${orderId}`
             : `Order payment ${orderId}`,
       };
 
@@ -724,7 +726,7 @@ Deno.serve(async (request) => {
     const paymentMethodId = String(body.paymentMethodId ?? "").trim();
     const currency = String(body.currency ?? "jmd").trim().toLowerCase();
     const txnType = String(body.type ?? "order").trim();
-    const isNonOrder = txnType === "wallet_topup" || txnType === "ride" || txnType === "car_service" || txnType === "food_pre_charge" || txnType === "tip";
+    const isNonOrder = txnType === "wallet_topup" || txnType === "ride" || txnType === "car_service" || txnType === "food_pre_charge" || txnType === "tip" || txnType === "flight" || txnType === "pharmacy_otc";
     const isMultiRestaurant = txnType === "multi_restaurant_order";
 
     if (!orderId || amount <= 0 || !paymentMethodId) {
@@ -815,7 +817,7 @@ Deno.serve(async (request) => {
     const paymentMethodId = String(body.paymentMethodId ?? "").trim();
     const currency = String(body.currency ?? "jmd").trim().toLowerCase();
     const txnType = String(body.type ?? "order").trim();
-    const isNonOrder = txnType === "wallet_topup" || txnType === "ride" || txnType === "car_service" || txnType === "food_pre_charge" || txnType === "tip";
+    const isNonOrder = txnType === "wallet_topup" || txnType === "ride" || txnType === "car_service" || txnType === "food_pre_charge" || txnType === "tip" || txnType === "flight" || txnType === "pharmacy_otc";
     const isMultiRestaurant = txnType === "multi_restaurant_order";
 
     if (!orderId || amount <= 0 || !paymentMethodId) {
@@ -1209,6 +1211,91 @@ Deno.serve(async (request) => {
       });
     } catch (e) {
       return json({ error: `Refund error: ${(e as Error).message}` }, 500);
+    }
+  }
+
+  // ── Refund a cancelled flight booking to the customer's card ──────────
+  // Called after the Duffel order is cancelled. Refunds (Duffel net refund −
+  // flat cancellation fee), capped at what the customer actually paid us, to
+  // the original PaymentIntent. HotBite keeps its markup + the fee.
+  if (action === "refund_flight") {
+    const duffelOrderId = String(body.duffel_order_id ?? "").trim();
+    const duffelRefund = Number(body.duffel_refund ?? 0);
+    if (!duffelOrderId) {
+      return json({ error: "duffel_order_id required" }, 400);
+    }
+    try {
+      const { data: booking, error: bErr } = await adminClient
+        .from("flight_bookings")
+        .select("id, user_id, amount_paid, total_currency, stripe_payment_intent_id")
+        .eq("duffel_order_id", duffelOrderId)
+        .maybeSingle();
+
+      if (bErr || !booking) return json({ error: "Booking not found" }, 404);
+      if (booking.user_id !== userData.user.id) {
+        return json({ error: "Not authorized to refund this booking" }, 403);
+      }
+
+      const piId = booking.stripe_payment_intent_id as string | null;
+      // Test-mode bookings never charged a card — nothing to refund.
+      if (!piId) {
+        return json({ success: true, refund_amount: 0, message: "No card charge to refund" });
+      }
+
+      // Flat cancellation fee from app_config.
+      let fee = 0;
+      const { data: feeRow } = await adminClient
+        .from("app_config")
+        .select("value")
+        .eq("key", "flight_cancellation_fee")
+        .maybeSingle();
+      if (feeRow?.value != null) {
+        const f = parseFloat(String(feeRow.value).replace(/^"|"$/g, ""));
+        if (Number.isFinite(f) && f > 0) fee = f;
+      }
+
+      const paid = booking.amount_paid != null ? Number(booking.amount_paid) : Infinity;
+      // Never refund more than they paid; Stripe also caps at the charge.
+      let refundAmount = Math.min(Math.max(duffelRefund - fee, 0), paid);
+      refundAmount = Math.round(refundAmount * 100) / 100;
+
+      if (refundAmount <= 0) {
+        await adminClient.from("flight_bookings").update({
+          refund_amount: 0,
+          refund_currency: booking.total_currency,
+        }).eq("id", booking.id);
+        return json({
+          success: true,
+          refund_amount: 0,
+          cancellation_fee: fee,
+          message: "No refund — fee covers the airline refund",
+        });
+      }
+
+      const refund = await stripeRequest("/refunds", {
+        payment_intent: piId,
+        amount: String(Math.round(refundAmount * 100)),
+      });
+      if (refund.error) {
+        const err = refund.error as Record<string, unknown>;
+        return json({ error: err.message ?? "Refund failed" }, 400);
+      }
+
+      await adminClient.from("flight_bookings").update({
+        refund_amount: refundAmount,
+        refund_currency: booking.total_currency,
+      }).eq("id", booking.id);
+
+      return json({
+        success: true,
+        refund_id: refund.id,
+        status: refund.status,
+        refund_amount: refundAmount,
+        cancellation_fee: fee,
+        currency: booking.total_currency,
+      });
+    } catch (e) {
+      return json({ error: `Flight refund error: ${(e as Error).message}` }, 500);
     }
   }
 

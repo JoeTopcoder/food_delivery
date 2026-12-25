@@ -149,6 +149,7 @@ import 'screens/admin/marketing/admin_ads_review_screen.dart';
 import 'screens/admin/finance/admin_pricing_screen.dart';
 import 'screens/admin/finance/admin_driver_pay_screen.dart';
 import 'screens/admin/finance/admin_float_screen.dart';
+import 'screens/admin/operations/admin_travel_bookings_screen.dart';
 import 'screens/admin/config/admin_services_screen.dart';
 import 'screens/admin/catalog/admin_hotbite_picks_screen.dart';
 import 'screens/admin/catalog/admin_menu_filters_screen.dart';
@@ -389,7 +390,15 @@ void main() {
       // debug/web so we can diagnose it; hide in release on non-web.
       ErrorWidget.builder = (FlutterErrorDetails details) {
         AppLogger.error('[ErrorWidget] ${details.exception}');
+        AppLogger.error('[ErrorWidget] ${details.stack}');
         final msg = details.exception.toString();
+        // The first few app stack frames — enough to point at the file:line
+        // that threw, without dumping the whole framework trace.
+        final where = (details.stack?.toString() ?? '')
+            .split('\n')
+            .where((l) => l.contains('package:food_driver/'))
+            .take(4)
+            .join('\n');
         return Material(
           color: Colors.white,
           child: SafeArea(
@@ -415,6 +424,14 @@ void main() {
                     style: TextStyle(color: Colors.grey),
                     textAlign: TextAlign.center,
                   ),
+                  if (where.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    SelectableText(
+                      where,
+                      style: const TextStyle(color: Colors.black54, fontSize: 11),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -568,8 +585,11 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
           // signed-out user without requiring re-registration.
           ref.read(guestBrowsingProvider.notifier).state = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            // On web, return to the launch gate ('/') which renders the web
+            // customer/restaurant shell. '/home' is the MOBILE nav screen and
+            // must not be shown in the browser.
             _navigatorKey.currentState?.pushNamedAndRemoveUntil(
-              '/home',
+              kIsWeb ? '/' : '/home',
               (route) => false,
             );
           });
@@ -1937,6 +1957,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                   child: AdminFloatScreen(),
                 ),
               );
+            case '/admin-travel-bookings':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminTravelBookingsScreen(),
+                ),
+              );
             case '/admin-stuck-ops':
               return MaterialPageRoute(
                 builder: (context) => const RoleGuard(
@@ -2137,10 +2164,19 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 ),
               );
             case '/rides/booking':
+              // Optional prefill when launched from the flight "ride to the
+              // airport" flow: {'dropoffAirportCode': 'KIN', 'scheduledFor': DateTime}.
+              final rideArgs = settings.arguments is Map
+                  ? settings.arguments as Map
+                  : const {};
               return MaterialPageRoute(
-                builder: (context) => const RoleGuard(
-                  allowedRoles: ['user'],
-                  child: RideBookingScreen(),
+                builder: (context) => RoleGuard(
+                  allowedRoles: const ['user'],
+                  child: RideBookingScreen(
+                    prefillDropoffAirportCode:
+                        rideArgs['dropoffAirportCode'] as String?,
+                    prefillScheduledFor: rideArgs['scheduledFor'] as DateTime?,
+                  ),
                 ),
               );
             case '/rides/searching':

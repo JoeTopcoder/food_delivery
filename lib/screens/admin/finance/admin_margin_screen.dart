@@ -312,6 +312,7 @@ class _RestaurantGroup extends StatelessWidget {
         : measurable.map((o) => o.netProfit).reduce((a, b) => a + b) /
               measurable.length;
     final ok = avgPct != null && avgPct >= 10 && avgPct <= 25;
+    final high = avgPct != null && avgPct > 25;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -352,7 +353,9 @@ class _RestaurantGroup extends StatelessWidget {
                       ? Colors.orange.withValues(alpha: 0.15)
                       : (ok
                             ? Colors.green.withValues(alpha: 0.15)
-                            : Colors.red.withValues(alpha: 0.12)),
+                            : (high
+                                  ? Colors.blue.withValues(alpha: 0.12)
+                                  : Colors.red.withValues(alpha: 0.12))),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -362,7 +365,9 @@ class _RestaurantGroup extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                     color: avgPct == null
                         ? Colors.orange.shade900
-                        : (ok ? Colors.green.shade700 : Colors.red.shade700),
+                        : (ok
+                              ? Colors.green.shade700
+                              : (high ? Colors.blue.shade700 : Colors.red.shade700)),
                   ),
                 ),
               ),
@@ -389,6 +394,7 @@ class _OrderRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final pct = order.marginPct;
     final ok = order.dataComplete && pct != null && pct >= 10 && pct <= 25;
+    final high = order.dataComplete && pct != null && pct > 25;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -422,7 +428,9 @@ class _OrderRow extends StatelessWidget {
                       ? Colors.orange.withValues(alpha: 0.15)
                       : (ok
                             ? Colors.green.withValues(alpha: 0.15)
-                            : Colors.red.withValues(alpha: 0.12)),
+                            : (high
+                                  ? Colors.blue.withValues(alpha: 0.12)
+                                  : Colors.red.withValues(alpha: 0.12))),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -434,7 +442,9 @@ class _OrderRow extends StatelessWidget {
                     fontWeight: FontWeight.w800,
                     color: !order.dataComplete
                         ? Colors.orange.shade900
-                        : (ok ? Colors.green.shade700 : Colors.red.shade700),
+                        : (ok
+                              ? Colors.green.shade700
+                              : (high ? Colors.blue.shade700 : Colors.red.shade700)),
                   ),
                 ),
               ),

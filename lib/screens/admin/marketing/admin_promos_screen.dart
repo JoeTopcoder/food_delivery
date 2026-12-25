@@ -8,6 +8,7 @@ import '../../../providers/rewards/promo_provider.dart';
 import '../../../utils/friendly_error.dart';
 import '../../../utils/app_feedback_widgets.dart';
 import 'package:food_driver/config/app_constants.dart';
+import '../../../config/supabase_config.dart';
 import '../marketing/admin_broadcast_sheet.dart';
 
 class AdminPromosScreen extends ConsumerWidget {
@@ -27,6 +28,11 @@ class AdminPromosScreen extends ConsumerWidget {
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
+          IconButton(
+            tooltip: 'Send cart nudge now',
+            icon: const Icon(Icons.shopping_cart_checkout_rounded),
+            onPressed: () => _sendCartNudgeNow(context),
+          ),
           IconButton(
             tooltip: 'Broadcast to customers',
             icon: const Icon(Icons.campaign_rounded),
@@ -77,6 +83,105 @@ class AdminPromosScreen extends ConsumerWidget {
       builder: (_) =>
           _CreatePromoSheet(onSaved: () => ref.invalidate(allPromosProvider)),
     );
+  }
+
+  /// One-click "Your cart's ready for you 🛒" push. Previews the exact message
+  /// and audience (via the function's dry-run), asks to confirm, then fires the
+  /// live send immediately. The promo code is chosen live by the function — the
+  /// newest active, public code — so this always goes out with a current offer.
+  Future<void> _sendCartNudgeNow(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+
+    // 1) Preview (no send).
+    Map<String, dynamic> preview;
+    try {
+      final resp = await SupabaseConfig.client.functions.invoke(
+        'daily-cart-nudge',
+        body: {'dry_run': true},
+      );
+      preview = resp.data is Map
+          ? Map<String, dynamic>.from(resp.data as Map)
+          : <String, dynamic>{};
+      if (preview['error'] != null) throw Exception(preview['error']);
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not prepare the nudge: ${friendlyError(e)}')),
+      );
+      return;
+    }
+
+    if (preview['skipped'] != null) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(
+          preview['skipped'] == 'no_active_public_promo'
+              ? 'No active public promo code to send. Create or activate one first.'
+              : 'Cart nudge is currently disabled (daily_cart_nudge_enabled=false).',
+        )),
+      );
+      return;
+    }
+
+    if (!context.mounted) return;
+    final title = (preview['title'] ?? "Your cart's ready for you 🛒").toString();
+    final message = (preview['message'] ?? '').toString();
+    final promo = (preview['promo_code'] ?? '—').toString();
+    final recipients = preview['recipients'] ?? 0;
+
+    // 2) Confirm.
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Send cart nudge now?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Text(message, style: const TextStyle(fontSize: 13, height: 1.4)),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text('Code $promo  ·  to $recipients customer(s) now',
+                  style: TextStyle(fontSize: 12, color: Colors.grey[800])),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.primaryColor),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Send now'),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return;
+
+    // 3) Live send.
+    messenger.showSnackBar(const SnackBar(content: Text('Sending cart nudge…')));
+    try {
+      final resp = await SupabaseConfig.client.functions.invoke(
+        'daily-cart-nudge',
+        body: const {},
+      );
+      final data = resp.data is Map
+          ? Map<String, dynamic>.from(resp.data as Map)
+          : <String, dynamic>{};
+      if (data['error'] != null) throw Exception(data['error']);
+      messenger.showSnackBar(SnackBar(
+        content: Text('Cart nudge sent — ${data['push_sent'] ?? 0} push(es) · code ${data['promo_code'] ?? promo}'),
+      ));
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Send failed: ${friendlyError(e)}')),
+      );
+    }
   }
 }
 

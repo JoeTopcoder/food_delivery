@@ -74,7 +74,7 @@ class _WebCustomerProfilePageState extends ConsumerState<WebCustomerProfilePage>
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF6B35), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF155EEF), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
             child: const Text('Update'),
           ),
         ],
@@ -123,7 +123,7 @@ class _WebCustomerProfilePageState extends ConsumerState<WebCustomerProfilePage>
                       Container(
                         width: 88, height: 88,
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(colors: [Color(0xFFFF6B35), Color(0xFFFF8C5A)]),
+                          gradient: const LinearGradient(colors: [Color(0xFF155EEF), Color(0xFF4C7DF5)]),
                           borderRadius: BorderRadius.circular(44),
                         ),
                         child: Center(
@@ -141,10 +141,10 @@ class _WebCustomerProfilePageState extends ConsumerState<WebCustomerProfilePage>
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFFF6B35).withValues(alpha: 0.1),
+                          color: const Color(0xFF155EEF).withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: Text(user.role.toUpperCase(), style: const TextStyle(fontSize: 11, color: Color(0xFFFF6B35), fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+                        child: Text(user.role.toUpperCase(), style: const TextStyle(fontSize: 11, color: Color(0xFF155EEF), fontWeight: FontWeight.w700, letterSpacing: 0.5)),
                       ),
                       const SizedBox(height: 24),
                       const Divider(),
@@ -189,7 +189,7 @@ class _WebCustomerProfilePageState extends ConsumerState<WebCustomerProfilePage>
                             onPressed: () => setState(() => _editing = true),
                             icon: const Icon(Icons.edit_outlined, size: 16),
                             label: const Text('Edit'),
-                            style: TextButton.styleFrom(foregroundColor: const Color(0xFFFF6B35)),
+                            style: TextButton.styleFrom(foregroundColor: const Color(0xFF155EEF)),
                           ),
                       ]),
                       const SizedBox(height: 20),
@@ -210,7 +210,7 @@ class _WebCustomerProfilePageState extends ConsumerState<WebCustomerProfilePage>
                           Expanded(
                             child: ElevatedButton(
                               onPressed: _loading ? null : () => _save(user.id),
-                              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF6B35), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF155EEF), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
                               child: _loading
                                   ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                                   : const Text('Save Changes', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -247,7 +247,7 @@ class _WebCustomerProfilePageState extends ConsumerState<WebCustomerProfilePage>
       keyboardType: keyboardType,
       decoration: InputDecoration(
         labelText: label,
-        prefixIcon: Icon(icon, color: enabled ? const Color(0xFFFF6B35) : const Color(0xFF94A3B8), size: 20),
+        prefixIcon: Icon(icon, color: enabled ? const Color(0xFF155EEF) : const Color(0xFF94A3B8), size: 20),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
         enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
         disabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Color(0xFFF1F5F9))),

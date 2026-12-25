@@ -60,6 +60,32 @@ class MenuService {
     }
   }
 
+  /// Full menu for a restaurant WITH every item's sides AND option groups in a
+  /// single query. The web storefront uses this so customizable items (sizes,
+  /// add-ons) can be selected inline — the mobile list fetches options lazily
+  /// per-tap, which the web has no equivalent sheet-open hook for.
+  Future<List<MenuItem>> getMenuByRestaurantFull(String restaurantId) async {
+    try {
+      final response = await _supabaseClient
+          .from(AppConstants.tableMenus)
+          .select(
+            '*, ${AppConstants.tableMenuItemSides}(*), menu_option_groups(*, menu_option_choices(*))',
+          )
+          .eq('restaurant_id', restaurantId)
+          .eq('is_available', true)
+          .order('category');
+      final items = (response as List).map((row) {
+        final sidesJson = row[AppConstants.tableMenuItemSides] as List? ?? [];
+        return MenuItem.fromJson({...row, 'sides': sidesJson});
+      }).toList();
+      AppLogger.info('Fetched ${items.length} menu items (with options)');
+      return items;
+    } catch (e) {
+      AppLogger.error('Error fetching full menu: $e');
+      rethrow;
+    }
+  }
+
   // Session cache of items WITH their full options, keyed by item id. Populated
   // either lazily (first tap) or in bulk via [prefetchMenuOptions], so opening
   // the detail sheet is instant instead of a per-tap network round-trip.

@@ -452,6 +452,8 @@
   static bool screenOrdersEnabled = true;
   static bool screenCarServicesEnabled = false;
   static bool screenProfileEnabled = true;
+  // Flight-booking module tab (lib/flight). UI demo (mock data).
+  static bool screenFlightEnabled = true;
 
   /// Canonical food categories surfaced on the customer home screen.
   /// Restaurants should tag their menu items with one of these names so they

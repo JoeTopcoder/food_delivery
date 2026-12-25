@@ -220,7 +220,6 @@ class RestaurantService {
       final response = await _supabaseClient
           .from(AppConstants.tableRestaurants)
           .select(_kRestaurantListCols)
-          .eq('is_open', true)
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
           .range(offset, offset + limit! - 1)
@@ -265,7 +264,6 @@ class RestaurantService {
           .select('$_kRestaurantListCols, menus!inner(id)')
           .ilike('menus.browse_category', category)
           .eq('menus.is_available', true)
-          .eq('is_open', true)
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
           .order('rating', ascending: false);
@@ -292,7 +290,6 @@ class RestaurantService {
           .from(AppConstants.tableRestaurants)
           .select(_kRestaurantListCols)
           .or('name.ilike.%$safe%,cuisine_type.ilike.%$safe%')
-          .eq('is_open', true)
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
           .limit(50);
@@ -364,7 +361,6 @@ class RestaurantService {
           .from(AppConstants.tableRestaurants)
           .select()
           .eq('cuisine_type', cuisineType)
-          .eq('is_open', true)
           .neq('store_type', 'grocery')
           .limit(50);
 
@@ -384,7 +380,6 @@ class RestaurantService {
       final response = await _supabaseClient
           .from(AppConstants.tableRestaurants)
           .select(_kRestaurantListCols)
-          .eq('is_open', true)
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
           .order('rating', ascending: false)
@@ -399,7 +394,6 @@ class RestaurantService {
       final response = await _supabaseClient
           .from(AppConstants.tableRestaurants)
           .select(_kRestaurantListCols)
-          .eq('is_open', true)
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
           .order('created_at', ascending: false)
@@ -414,7 +408,6 @@ class RestaurantService {
       final response = await _supabaseClient
           .from(AppConstants.tableRestaurants)
           .select(_kRestaurantListCols)
-          .eq('is_open', true)
           .neq('store_type', 'grocery')
           .or('cuisine_type.ilike.%breakfast%,tags.cs.{breakfast}')
           .limit(limit);
@@ -428,7 +421,6 @@ class RestaurantService {
       final response = await _supabaseClient
           .from(AppConstants.tableRestaurants)
           .select(_kRestaurantListCols)
-          .eq('is_open', true)
           .neq('store_type', 'grocery')
           .gte('rating', 4.0)
           .order('review_count', ascending: false)

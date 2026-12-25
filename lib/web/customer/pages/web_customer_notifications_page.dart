@@ -22,7 +22,7 @@ class WebCustomerNotificationsPage extends ConsumerWidget {
             if (notifications.isNotEmpty)
               TextButton(
                 onPressed: () => ref.read(notificationNotifierProvider.notifier).clearAll(),
-                child: const Text('Mark all read', style: TextStyle(color: Color(0xFFFF6B35))),
+                child: const Text('Mark all read', style: TextStyle(color: Color(0xFF155EEF))),
               ),
           ]),
           const SizedBox(height: 20),
@@ -67,7 +67,7 @@ class WebCustomerNotificationsPage extends ConsumerWidget {
                                 Row(children: [
                                   Expanded(child: Text(n.title, style: TextStyle(fontSize: 14, fontWeight: n.isRead ? FontWeight.w500 : FontWeight.w700, color: const Color(0xFF1E293B)))),
                                   if (!n.isRead)
-                                    Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFFF6B35), shape: BoxShape.circle)),
+                                    Container(width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFF155EEF), shape: BoxShape.circle)),
                                 ]),
                                 const SizedBox(height: 3),
                                 Text(n.body, style: const TextStyle(fontSize: 13, color: Color(0xFF64748B))),
@@ -88,7 +88,7 @@ class WebCustomerNotificationsPage extends ConsumerWidget {
 
   Color _typeColor(String type) => switch (type) {
     'order'       => const Color(0xFF6366F1),
-    'promo'       => const Color(0xFFFF6B35),
+    'promo'       => const Color(0xFF155EEF),
     'delivery'    => const Color(0xFF10B981),
     'payment'     => const Color(0xFFF59E0B),
     _             => const Color(0xFF64748B),

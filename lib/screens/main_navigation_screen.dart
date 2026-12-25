@@ -7,6 +7,7 @@ import 'customer/grocery/grocery_screen.dart';
 import 'customer/account/profile_screen.dart';
 import '../modules/car_services/screens/customer/car_services_home_screen.dart';
 import '../modules/gas/screens/customer/gas_landing_screen.dart';
+import '../flight/flight_module.dart';
 import '../providers/auth_user/user_provider.dart';
 import '../providers/auth_user/auth_provider.dart';
 import '../providers/money/wallet_provider.dart';
@@ -69,6 +70,7 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
     CarServicesHomeScreen(),
     CustomerProfileScreen(),
     GasLandingScreen(embedded: true),
+    FlightModule(),
   ];
 
   void _showGuestSignInPrompt(BuildContext context) {
@@ -265,6 +267,14 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
         serviceKey: 'car_service',
       ),
       _NavTab(
+        6,
+        'flight',
+        _screens[6],
+        Icons.flight_outlined,
+        Icons.flight,
+        'Flight',
+      ),
+      _NavTab(
         4,
         'profile',
         _screens[4],
@@ -344,6 +354,18 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
                     );
                     return;
                   }
+                }
+                // The flight module is a self-contained world with its own
+                // bottom nav; open it full-screen rather than inside the
+                // IndexedStack (which would stack two nav bars). Back returns
+                // to the customer app, and the current tab stays selected.
+                if (tab.key == 'flight') {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const FlightModule(),
+                    ),
+                  );
+                  return;
                 }
                 // Opening the Orders tab: force a fresh fetch so the list can
                 // never show a stale status (e.g. "Preparing" for an order that

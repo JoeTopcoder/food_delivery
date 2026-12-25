@@ -523,6 +523,7 @@ class AppConfigService {
     AppConstants.screenOrdersEnabled       = _bool(c, 'screen_orders_enabled',       true);
     AppConstants.screenCarServicesEnabled  = _bool(c, 'screen_car_services_enabled', false);
     AppConstants.screenProfileEnabled      = _bool(c, 'screen_profile_enabled',      true);
+    AppConstants.screenFlightEnabled       = _bool(c, 'screen_flight_enabled',       true);
 
     // System / maintenance
     AppConstants.maintenanceMode = _bool(c, 'maintenance_mode', AppConstants.maintenanceMode);

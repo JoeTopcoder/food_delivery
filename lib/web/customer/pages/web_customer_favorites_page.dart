@@ -116,7 +116,7 @@ class _FavCardState extends State<_FavCard> {
               borderRadius: const BorderRadius.only(topLeft: Radius.circular(16), topRight: Radius.circular(16)),
               image: imageUrl != null ? DecorationImage(image: NetworkImage(imageUrl), fit: BoxFit.cover) : null,
             ),
-            child: imageUrl == null ? const Center(child: Icon(Icons.storefront_rounded, size: 40, color: Color(0xFFFF6B35))) : null,
+            child: imageUrl == null ? const Center(child: Icon(Icons.storefront_rounded, size: 40, color: Color(0xFF155EEF))) : null,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),

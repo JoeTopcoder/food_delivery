@@ -10,6 +10,9 @@
         ],
         "admin": [
           "fooddelivery-bebe2-admin"
+        ],
+        "customer": [
+          "hotbite-customer"
         ]
       }
     }

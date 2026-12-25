@@ -35,6 +35,10 @@
   <!-- Firebase is initialized by the Flutter Dart code (firebase_core) with
        explicit FirebaseOptions, so no separate JS init is needed here.
        Background push notifications are handled by firebase-messaging-sw.js. -->
+
+  <!-- Stripe.js — required by flutter_stripe_web for the card add/verification
+       flow and card payments on the web app (mirrors the mobile Stripe flow). -->
+  <script src="https://js.stripe.com/v3/"></script>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>

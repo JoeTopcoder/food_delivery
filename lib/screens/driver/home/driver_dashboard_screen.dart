@@ -674,8 +674,17 @@ class _DriverDashboardScreenState extends ConsumerState<DriverDashboardScreen>
             'Refer a Driver',
             'Earn a bonus for every referral',
             () => Navigator.of(context).pushNamed('/driver-referral'),
-            divider: false,
+            divider: AppConstants.servicePharmacyEnabled,
           ),
+          if (AppConstants.servicePharmacyEnabled)
+            _moreRow(
+              Icons.local_pharmacy_rounded,
+              const Color(0xFF0E7A5F),
+              'Pharmacy Deliveries',
+              'Sealed Rx pickups & handover PINs',
+              () => Navigator.of(context).pushNamed('/pharmacy-driver'),
+              divider: false,
+            ),
         ],
       ),
     );

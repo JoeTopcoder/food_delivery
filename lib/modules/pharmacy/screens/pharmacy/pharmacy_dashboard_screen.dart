@@ -5,8 +5,14 @@ import '../../../../utils/friendly_error.dart';
 import '../../models/pharmacy_models.dart';
 import '../../providers/pharmacy_providers.dart';
 import '../customer/pharmacy_orders_screen.dart' show pharmacyMoney;
+import 'pharmacy_products_screen.dart';
 
 const _green = Color(0xFF0E9F6E);
+
+/// The branch the pharmacy user is currently viewing, when they staff more than
+/// one. Null = default to the first. Kept at module scope so the whole dashboard
+/// (queue, orders, products) follows the selection.
+final selectedPharmacyIdProvider = StateProvider.autoDispose<String?>((_) => null);
 
 /// Pharmacy-side home: the review queue and paid orders to release, for the
 /// pharmacy the signed-in user owns/staffs. Clinical actions (verify, quote,
@@ -37,8 +43,48 @@ class PharmacyDashboardScreen extends ConsumerWidget {
                   textAlign: TextAlign.center),
             ));
           }
-          // First pharmacy for now (multi-branch selector is a later nicety).
-          return _PharmacyHome(pharmacy: pharmacies.first);
+          final selectedId = ref.watch(selectedPharmacyIdProvider);
+          final selected = pharmacies.firstWhere(
+            (p) => p.id == selectedId,
+            orElse: () => pharmacies.first,
+          );
+          return Column(
+            children: [
+              if (pharmacies.length > 1)
+                Container(
+                  width: double.infinity,
+                  color: _green.withValues(alpha: 0.06),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.store_mall_directory_outlined,
+                          size: 20, color: _green),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: DropdownButtonHideUnderline(
+                          child: DropdownButton<String>(
+                            isExpanded: true,
+                            value: selected.id,
+                            items: [
+                              for (final p in pharmacies)
+                                DropdownMenuItem(
+                                  value: p.id,
+                                  child: Text(p.businessName,
+                                      overflow: TextOverflow.ellipsis),
+                                ),
+                            ],
+                            onChanged: (v) => ref
+                                .read(selectedPharmacyIdProvider.notifier)
+                                .state = v,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(child: _PharmacyHome(pharmacy: selected)),
+            ],
+          );
         },
       ),
     );
@@ -57,12 +103,35 @@ class _PharmacyHome extends ConsumerWidget {
       onRefresh: () async {
         ref.invalidate(reviewQueueProvider(pharmacy.id));
         ref.invalidate(ordersToPrepareProvider(pharmacy.id));
+        ref.invalidate(failedReturnsProvider(pharmacy.id));
       },
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           Text(pharmacy.businessName,
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _green,
+                side: const BorderSide(color: _green),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              icon: const Icon(Icons.inventory_2_outlined),
+              label: const Text('Products & Inventory'),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PharmacyProductsScreen(
+                    pharmacyId: pharmacy.id,
+                    pharmacyName: pharmacy.businessName,
+                  ),
+                ),
+              ),
+            ),
+          ),
           const SizedBox(height: 16),
           const _SectionHeader('Prescriptions to review'),
           queue.when(
@@ -94,6 +163,30 @@ class _PharmacyHome extends ConsumerWidget {
           const SizedBox(height: 20),
           const _SectionHeader('Awaiting driver'),
           _AwaitingDriverSection(pharmacyId: pharmacy.id),
+          const SizedBox(height: 20),
+          const _SectionHeader('Failed / returns'),
+          Consumer(builder: (context, ref, _) {
+            final fr = ref.watch(failedReturnsProvider(pharmacy.id));
+            return fr.when(
+              loading: () => const _Loading(),
+              error: (e, _) => _ErrText('$e'),
+              data: (list) => list.isEmpty
+                  ? const _EmptyLine('No failed deliveries or returns.')
+                  : Column(
+                      children: [
+                        for (final d in list)
+                          _QueueTile(
+                            title: (d['pharmacy_orders']
+                                    as Map?)?['reference_no']?.toString() ??
+                                'Delivery',
+                            subtitle: '${d['status'] == 'return_required' ? 'Return required' : d['status'] == 'returned' ? 'Returned' : 'Failed'} · ${d['dropoff_address'] ?? ''}',
+                            highlight: d['status'] == 'return_required',
+                            onTap: () {},
+                          ),
+                      ],
+                    ),
+            );
+          }),
           const SizedBox(height: 20),
           const _SectionHeader('Paid orders to release'),
           orders.when(

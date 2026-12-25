@@ -1,7 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/app_constants.dart';
+import '../../../models/user/address_model.dart';
 import '../../../providers/auth_user/user_provider.dart';
+import '../../../providers/auth_user/auth_provider.dart';
+import '../../../providers/auth_user/address_provider.dart';
+import '../../../providers/platform/feature_providers.dart';
+import '../../../providers/delivery/delivery_region_provider.dart';
 
 class WebCustomerCartPage extends ConsumerWidget {
   final VoidCallback onCheckout;
@@ -11,9 +16,35 @@ class WebCustomerCartPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cart = ref.watch(cartProvider);
     final subtotal = ref.watch(cartSubtotalProvider);
-    const deliveryFee = 3.00;
-    const tax = 0.0;
-    final total = subtotal + deliveryFee + tax;
+
+    // ── Breakdown computed with the SAME providers/math as the checkout, so the
+    // cart shows the real delivery fee, service fee, tax and total (uses the
+    // customer's default address for distance). ──────────────────────────────
+    final userId      = ref.watch(currentUserIdProvider);
+    final currentUser = ref.watch(currentUserProvider);
+    final addresses   = userId != null ? (ref.watch(userAddressesProvider(userId)).valueOrNull ?? const <UserAddress>[]) : const <UserAddress>[];
+    UserAddress? defaultAddr;
+    if (addresses.isNotEmpty) {
+      defaultAddr = addresses.firstWhere((a) => a.isDefault, orElse: () => addresses.first);
+    }
+    final delLat = defaultAddr?.latitude  ?? currentUser?.latitude  ?? 0.0;
+    final delLng = defaultAddr?.longitude ?? currentUser?.longitude ?? 0.0;
+    final hasCoords = delLat != 0 && delLng != 0;
+    final restaurantId = cart.isNotEmpty ? cart.first.menuItem.restaurantId : '';
+    final restaurantObj = restaurantId.isNotEmpty
+        ? ref.watch(restaurantByIdProvider(restaurantId)).valueOrNull
+        : null;
+    final feeKey = hasCoords
+        ? '$restaurantId|$delLat|$delLng|${restaurantObj?.latitude ?? ''}|${restaurantObj?.longitude ?? ''}|${restaurantObj?.deliveryFee ?? ''}'
+        : '';
+    final feeAsync = feeKey.isNotEmpty ? ref.watch(deliveryFeeProvider(feeKey)) : const AsyncValue.data(null);
+    final feeLoading = feeKey.isNotEmpty && feeAsync.isLoading;
+    final deliveryFee = feeAsync.valueOrNull?.deliveryFee ?? AppConstants.defaultDeliveryFee;
+    final zoneTax = hasCoords ? ref.watch(zoneTaxProvider('$delLat|$delLng')).valueOrNull : null;
+    final tax = deliveryFee * (zoneTax?.taxRate ?? 0.0);
+    final serviceFee = AppConstants.calculateServiceFee(subtotal, otherCharges: deliveryFee);
+    final total = subtotal + deliveryFee + serviceFee + tax;
+    final needsAddress = !hasCoords;
 
     return Padding(
       padding: const EdgeInsets.all(32),
@@ -102,14 +133,19 @@ class WebCustomerCartPage extends ConsumerWidget {
                             const SizedBox(height: 16),
                             _summaryRow('Subtotal', '${AppConstants.currencySymbol}${subtotal.toStringAsFixed(2)}'),
                             const SizedBox(height: 8),
-                            _summaryRow('Delivery Fee', '${AppConstants.currencySymbol}${deliveryFee.toStringAsFixed(2)}'),
+                            _summaryRow('Delivery Fee', feeLoading ? 'Calculating…' : '${AppConstants.currencySymbol}${deliveryFee.toStringAsFixed(2)}'),
                             const SizedBox(height: 8),
-                            _summaryRow('Tax', '${AppConstants.currencySymbol}${tax.toStringAsFixed(2)}'),
+                            _summaryRow('Service Fee', '${AppConstants.currencySymbol}${serviceFee.toStringAsFixed(2)}'),
+                            if (needsAddress) ...[
+                              const SizedBox(height: 8),
+                              const Text('Set a delivery address for exact fees',
+                                  style: TextStyle(fontSize: 11, color: Color(0xFFF59E0B), fontWeight: FontWeight.w600)),
+                            ],
                             const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
                             Row(children: [
                               const Text('Total', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF1E293B))),
                               const Spacer(),
-                              Text('${AppConstants.currencySymbol}${total.toStringAsFixed(2)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFFFF6B35))),
+                              Text('${AppConstants.currencySymbol}${total.toStringAsFixed(2)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF155EEF))),
                             ]),
                             const SizedBox(height: 20),
                             SizedBox(
@@ -117,7 +153,7 @@ class WebCustomerCartPage extends ConsumerWidget {
                               child: ElevatedButton(
                                 onPressed: onCheckout,
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFFFF6B35),
+                                  backgroundColor: const Color(0xFF155EEF),
                                   foregroundColor: Colors.white,
                                   padding: const EdgeInsets.symmetric(vertical: 14),
                                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -184,7 +220,7 @@ class _CartItemRow extends StatelessWidget {
               ? DecorationImage(image: NetworkImage(item.menuItem.imageUrl!), fit: BoxFit.cover)
               : null,
         ),
-        child: item.menuItem.imageUrl == null ? const Icon(Icons.fastfood_rounded, color: Color(0xFFFF6B35), size: 24) : null,
+        child: item.menuItem.imageUrl == null ? const Icon(Icons.fastfood_rounded, color: Color(0xFF155EEF), size: 24) : null,
       ),
       const SizedBox(width: 12),
       Expanded(
@@ -193,7 +229,7 @@ class _CartItemRow extends StatelessWidget {
           if (item.optionsSummary.isNotEmpty)
             Text(item.optionsSummary, style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8))),
           Text('${AppConstants.currencySymbol}${item.subtotal.toStringAsFixed(2)}',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFFF6B35))),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF155EEF))),
         ]),
       ),
       Row(children: [

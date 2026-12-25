@@ -227,6 +227,15 @@ final restaurantMenuProvider = FutureProvider.family
       return items;
     });
 
+// Web storefront menu: includes each item's sides AND option groups so the
+// web customizer can offer sizes/add-ons inline (mobile fetches these lazily).
+final restaurantMenuWithOptionsProvider = FutureProvider.family
+    .autoDispose<List<MenuItem>, String>((ref, restaurantId) async {
+      ref.keepAlive();
+      final menuService = ref.watch(menuServiceProvider);
+      return menuService.getMenuByRestaurantFull(restaurantId);
+    });
+
 // Used by the restaurant owner's management screen — returns ALL menu items
 // (including ones marked unavailable) so they can manage everything.
 final restaurantMenuManagementProvider = FutureProvider.family

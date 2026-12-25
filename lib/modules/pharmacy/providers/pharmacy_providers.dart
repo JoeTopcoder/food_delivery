@@ -38,6 +38,13 @@ final myPharmaciesProvider = FutureProvider.autoDispose<List<Pharmacy>>((ref) {
   return ref.watch(pharmacyServiceProvider).myPharmacies();
 });
 
+/// True when the signed-in user owns/staffs at least one pharmacy — gates the
+/// "Pharmacy Dashboard" entry point in the customer account menu.
+final managesPharmacyProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final list = await ref.watch(myPharmaciesProvider.future);
+  return list.isNotEmpty;
+});
+
 /// Review queue for a pharmacy.
 final reviewQueueProvider =
     FutureProvider.autoDispose.family<List<Prescription>, String>((ref, pharmacyId) {
@@ -79,6 +86,36 @@ final refillablePrescriptionsProvider =
 final otcProductsProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   return ref.watch(pharmacyServiceProvider).otcProducts();
+});
+
+/// Delivery + service fee (cents) for OTC orders, from pharmacy_settings.
+final otcFeesProvider =
+    FutureProvider.autoDispose<({int deliveryCents, int serviceFeeCents})>((ref) {
+  return ref.watch(pharmacyServiceProvider).otcFees();
+});
+
+/// All OTC products (active + inactive) for a pharmacy the user manages.
+final managedProductsProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, pharmacyId) {
+  return ref.watch(pharmacyServiceProvider).managedProducts(pharmacyId);
+});
+
+/// Pharmacy-side: deliveries that failed or need a return.
+final failedReturnsProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, pharmacyId) {
+  return ref.watch(pharmacyServiceProvider).failedReturns(pharmacyId);
+});
+
+/// Active insurance/benefit providers for the capture picker.
+final insuranceProvidersProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return ref.watch(pharmacyServiceProvider).insuranceProviders();
+});
+
+/// The signed-in customer's saved insurance records.
+final myInsuranceProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return ref.watch(pharmacyServiceProvider).myInsurance();
 });
 
 // ── Admin side ────────────────────────────────────────────────────────────────

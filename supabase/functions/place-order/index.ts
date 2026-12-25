@@ -220,11 +220,44 @@ Deno.serve(async (request) => {
     notes?: string;
     sides?: Array<{ side_name: string; side_price: number }>;
   }>;
-  const subtotal = body.subtotal as number;
+  let subtotal = body.subtotal as number;
   let deliveryFee = body.delivery_fee as number;
   const taxAmount = (body.tax_amount as number | undefined) ?? 0;
   const discount = (body.discount as number | undefined) ?? 0;
   let totalAmount = body.total_amount as number;
+  // ── Add-on integrity: never silently undercharge paid add-ons ───────────
+  // Each line's `subtotal` already includes its paid add-ons (sides/options);
+  // the order-level `subtotal` should equal their sum. An older client that
+  // built the order subtotal from base prices only dropped paid add-ons off the
+  // customer's bill (e.g. a combo's drink/extras). Trust the summed line
+  // subtotals as the authoritative food total: if they exceed the reported
+  // subtotal, add the shortfall — and the proportional service fee — back on.
+  {
+    const lineSum = round2(
+      items.reduce((s, i) => {
+        const sub = Number(i.subtotal);
+        const base = (Number(i.price) || 0) * (Number(i.quantity) || 1);
+        return s + (Number.isFinite(sub) && sub > base ? sub : base);
+      }, 0),
+    );
+    if (lineSum > subtotal + 0.01) {
+      const shortfall = round2(lineSum - subtotal);
+      // Service fee as a rate of the client subtotal, applied to the shortfall
+      // so the fee scales with the corrected food value (clamped 0–25%).
+      const svcRate = (body.service_fee != null && subtotal > 0)
+        ? Math.min(0.25, Math.max(0, Number(body.service_fee) / subtotal))
+        : 0;
+      const svcOnShortfall = round2(shortfall * svcRate);
+      console.warn(
+        `[place-order] add-on undercharge corrected: subtotal ${subtotal} -> ` +
+          `${lineSum} (+${shortfall}), service +${svcOnShortfall}, requestId=${requestId}`,
+      );
+      subtotal = lineSum;
+      if (Number.isFinite(totalAmount)) {
+        totalAmount = round2(totalAmount + shortfall + svcOnShortfall);
+      }
+    }
+  }
   let deliveryAddress = body.delivery_address as string;
   let deliveryLatitude = body.delivery_latitude as number;
   let deliveryLongitude = body.delivery_longitude as number;

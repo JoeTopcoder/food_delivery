@@ -49,7 +49,16 @@ app.*.map.json
 /android/local.properties
 /android/key.properties
 /android/app/upload-keystore.jks
+# Environment files — never commit real secrets. Covers .env, .env.local,
+# .env.production, foo.env, path/to/.env, etc. (anywhere in the tree).
+.env
+.env.*
 *.env
+**/.env
+**/.env.*
+# …but DO keep template/example files tracked.
+!*.example
+!**/*.example
 *.hprof
 
 app-release.apks

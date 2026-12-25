@@ -186,7 +186,18 @@ String _buildExactAddress(
 // ---------------------------------------------------------------------------
 
 class RideBookingScreen extends ConsumerStatefulWidget {
-  const RideBookingScreen({super.key});
+  const RideBookingScreen({
+    super.key,
+    this.prefillDropoffAirportCode,
+    this.prefillScheduledFor,
+  });
+
+  /// When launched from the flight booking flow ("ride to the airport"), the
+  /// drop-off is pre-set to this airport (IATA code, e.g. KIN/MBJ) and the ride
+  /// is pre-scheduled for [prefillScheduledFor]. Both are optional and the
+  /// customer can change them.
+  final String? prefillDropoffAirportCode;
+  final DateTime? prefillScheduledFor;
 
   @override
   ConsumerState<RideBookingScreen> createState() => _RideBookingScreenState();
@@ -237,9 +248,45 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
   @override
   void initState() {
     super.initState();
+    // Pre-schedule time can be applied immediately (no data needed).
+    _scheduledFor = widget.prefillScheduledFor;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _applyAirportPrefill();
       _calculateFare();
       _detectCountryFromGps();
+    });
+  }
+
+  /// If launched from a flight booking, pre-set the drop-off to that flight's
+  /// departure airport so the airport surcharge + scheduling apply. Resolves the
+  /// code against the live `airports` table, falling back to the built-in list.
+  void _applyAirportPrefill() {
+    final code = widget.prefillDropoffAirportCode;
+    if (code == null || _dropoffAirport != null) return;
+    _Airport? match;
+    final dbRows = ref.read(airportsProvider).valueOrNull;
+    if (dbRows != null) {
+      for (final r in dbRows) {
+        if ((r['code'] as String?) == code) {
+          match = _Airport.fromJson(r);
+          break;
+        }
+      }
+    }
+    if (match == null) {
+      for (final a in _kJamaicaAirports) {
+        if (a.code == code) {
+          match = a;
+          break;
+        }
+      }
+    }
+    if (match == null) return;
+    final airport = match;
+    setState(() {
+      _dropoffAirport = airport;
+      _destinationLatLng = airport.latLng;
+      _destinationController.text = airport.address;
     });
   }
 
