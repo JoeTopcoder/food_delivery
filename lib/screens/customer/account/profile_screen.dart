@@ -15,6 +15,13 @@ import '../../../utils/app_feedback_widgets.dart';
 import 'package:food_driver/config/app_constants.dart';
 import '../../../utils/context_extensions.dart';
 import '../../../core/utils/responsive.dart';
+import '../../../flight/features/profile/edit_profile_screen.dart';
+import '../../../flight/features/profile/travellers_screen.dart';
+import '../../../flight/features/profile/travel_documents_screen.dart';
+import '../../../flight/features/profile/travel_preferences_screen.dart';
+import '../../../flight/features/home/widgets/airport_sheet.dart';
+import '../../../flight/data/account_store.dart';
+import '../../../flight/models/models.dart' show Airport, UserProfile;
 
 // ─── Design tokens ────────────────────────────────────────────────────────────
 const _kNavy = Color(0xFF004E89);
@@ -259,6 +266,71 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
                     const SizedBox(height: 16),
 
                     _MenuGroup(
+                      label: 'TRAVEL',
+                      items: [
+                        _MenuItem(
+                          icon: Icons.edit_note_rounded,
+                          color: const Color(0xFF2563EB),
+                          title: 'Flight profile',
+                          sub: 'Name, contact & home airport for tickets',
+                          onTap: () => Navigator.of(context)
+                              .push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const EditProfileScreen(),
+                                ),
+                              )
+                              .then((_) {
+                                if (mounted) setState(() {});
+                              }),
+                        ),
+                        _MenuItem(
+                          icon: Icons.flight_takeoff_rounded,
+                          color: const Color(0xFF0E7490),
+                          title: 'Home airport',
+                          sub:
+                              '${AccountStore.instance.profile.homeAirport.city} · '
+                              '${AccountStore.instance.profile.homeAirport.code}',
+                          onTap: _pickHomeAirport,
+                        ),
+                        _MenuItem(
+                          icon: Icons.groups_rounded,
+                          color: const Color(0xFF0077C8),
+                          title: 'Saved travellers',
+                          sub: 'People you book flights for',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const TravellersScreen(),
+                            ),
+                          ),
+                        ),
+                        _MenuItem(
+                          icon: Icons.badge_rounded,
+                          color: const Color(0xFF155EEF),
+                          title: 'Travel documents',
+                          sub: 'Passports and IDs for check-in',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const TravelDocumentsScreen(),
+                            ),
+                          ),
+                        ),
+                        _MenuItem(
+                          icon: Icons.tune_rounded,
+                          color: const Color(0xFF8B5CF6),
+                          title: 'Travel preferences',
+                          sub: 'Seat, meal and cabin choices',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const TravelPreferencesScreen(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    _MenuGroup(
                       label: 'PREFERENCES',
                       items: [
                         _MenuItem(
@@ -381,6 +453,28 @@ class _CustomerProfileScreenState extends ConsumerState<CustomerProfileScreen> {
         ),
       ),
     );
+  }
+
+  // ── Home airport ─────────────────────────────────────────────────────────────
+  Future<void> _pickHomeAirport() async {
+    final current = AccountStore.instance.profile;
+    final Airport? picked = await showAirportSheet(
+      context,
+      title: 'Home airport',
+      selected: current.homeAirport,
+    );
+    if (picked == null) return;
+    AccountStore.instance.updateProfile(
+      UserProfile(
+        firstName: current.firstName,
+        lastName: current.lastName,
+        email: current.email,
+        phone: current.phone,
+        homeAirport: picked,
+        avatarUrl: current.avatarUrl,
+      ),
+    );
+    if (mounted) setState(() {}); // refresh the row's subtitle
   }
 
   // ── Photo upload ─────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/app_constants.dart';
+import '../../../widgets/common/smart_home_widgets.dart' show appClosureProvider;
 import '../../../providers/auth_user/user_provider.dart';
 import '../../../providers/catalog/search_provider.dart';
 import '../../../providers/catalog/hotbite_now_provider.dart';
@@ -555,22 +556,28 @@ class _RestaurantGrid extends StatelessWidget {
   }
 }
 
-class _RestaurantCard extends StatefulWidget {
+class _RestaurantCard extends ConsumerStatefulWidget {
   final Restaurant restaurant;
   final bool compact;
   final void Function(Restaurant) onTap;
   const _RestaurantCard({required this.restaurant, required this.onTap, this.compact = false});
 
   @override
-  State<_RestaurantCard> createState() => _RestaurantCardState();
+  ConsumerState<_RestaurantCard> createState() => _RestaurantCardState();
 }
 
-class _RestaurantCardState extends State<_RestaurantCard> {
+class _RestaurantCardState extends ConsumerState<_RestaurantCard> {
   bool _hover = false;
 
   @override
   Widget build(BuildContext context) {
     final r = widget.restaurant;
+    // Platform-wide "closed today" (admin App Closure) overrides store hours.
+    final appClosedToday = ref.watch(appClosureProvider).maybeWhen(
+          data: (c) => c['closed_today'] == true,
+          orElse: () => false,
+        );
+    final isOpen = r.isCurrentlyOpen && !appClosedToday;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -634,10 +641,10 @@ class _RestaurantCardState extends State<_RestaurantCard> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: r.isCurrentlyOpen ? const Color(0xFF10B981).withValues(alpha: 0.1) : const Color(0xFFEF4444).withValues(alpha: 0.1),
+                        color: isOpen ? const Color(0xFF10B981).withValues(alpha: 0.1) : const Color(0xFFEF4444).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      child: Text(r.isCurrentlyOpen ? 'Open' : 'Closed', style: TextStyle(fontSize: 10, color: r.isCurrentlyOpen ? const Color(0xFF10B981) : const Color(0xFFEF4444), fontWeight: FontWeight.w600)),
+                      child: Text(isOpen ? 'Open' : 'Closed', style: TextStyle(fontSize: 10, color: isOpen ? const Color(0xFF10B981) : const Color(0xFFEF4444), fontWeight: FontWeight.w600)),
                     ),
                   ]),
                   const SizedBox(height: 10),

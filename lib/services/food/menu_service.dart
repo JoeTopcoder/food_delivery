@@ -193,6 +193,7 @@ class MenuService {
           .eq('restaurants.is_open', true)
           .eq('restaurants.is_verified', true)
           .neq('restaurants.store_type', 'grocery')
+          .neq('restaurants.store_type', 'pharmacy')
           .or('product_type.is.null,product_type.neq.grocery');
 
       final items = (response as List)

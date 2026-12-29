@@ -234,8 +234,28 @@ Deno.serve(async (req) => {
         await stripe.paymentIntents.cancel(stripe_payment_intent_id).catch(() => {});
       }
       console.error("Error creating ride request:", rideError);
+      const em = (rideError?.message ?? "").toLowerCase();
+      // One active/scheduled ride per passenger (uq_passenger_active_ride).
+      if (
+        (rideError as { code?: string } | null)?.code === "23505" ||
+        em.includes("uq_passenger_active_ride") ||
+        (em.includes("duplicate key") && em.includes("passenger"))
+      ) {
+        return new Response(
+          JSON.stringify({
+            error:
+              "You already have a ride in progress or scheduled. Please finish or cancel it before booking another.",
+            code: "ACTIVE_RIDE_EXISTS",
+          }),
+          { status: 409, headers: corsHeaders }
+        );
+      }
       return new Response(
-        JSON.stringify({ error: "Failed to create ride request" }),
+        JSON.stringify({
+          error: "Failed to create ride request",
+          details: rideError?.message ?? null,
+          code: (rideError as { code?: string } | null)?.code ?? null,
+        }),
         { status: 500, headers: corsHeaders }
       );
     }
@@ -248,64 +268,60 @@ Deno.serve(async (req) => {
     }
 
     // ── Driver dispatch ─────────────────────────────────────────────────────
-    if (isScheduled) {
-      await notifyUser(customer_id, '🕐 Ride Scheduled!', `Your ride has been scheduled. We'll find you a driver closer to your pickup time.`, {
-        type: 'ride_scheduled', ride_id: rideRequest.id,
-      });
-      return new Response(
-        JSON.stringify({
-          ride_id: rideRequest.id,
-          status: "scheduled",
-          payment_status,
-          scheduled_for: payload.scheduled_for,
-          message: "Ride scheduled successfully.",
-        }),
-        { headers: corsHeaders, status: 201 }
-      );
-    }
-
-    const { data: candidateDrivers, error: driversError } = await supabase
+    // Immediate rides go to NEARBY ONLINE drivers (60s offers). Scheduled rides
+    // are offered to ALL approved ride drivers right away — regardless of being
+    // online or their current location — so the booking shows up in drivers'
+    // lists and they can pre-accept it; the offer stays valid until pickup time.
+    let candidateQuery = supabase
       .from("drivers")
       .select("id, current_lat, current_lng")
       .eq("is_ride_driver_approved", true)
       .eq("is_available_for_rides", true)
-      .eq("is_online", true)
-      .not("current_lat", "is", null)
-      .not("current_lng", "is", null)
       .in("service_type", ["ride_sharing", "both"]);
+    if (!isScheduled) {
+      candidateQuery = candidateQuery
+        .eq("is_online", true)
+        .not("current_lat", "is", null)
+        .not("current_lng", "is", null);
+    }
+    const { data: candidateDrivers, error: driversError } = await candidateQuery;
 
     if (driversError) {
       console.error("Error fetching candidate drivers:", driversError);
     }
 
     const DISPATCH_RADIUS_KM = 15;
-    const MAX_DRIVERS = 5;
-    const REQUEST_EXPIRY_SECONDS = 60;
+    const MAX_DRIVERS = isScheduled ? 25 : 5;
 
     let driverRequestsSent = 0;
 
     if (candidateDrivers && candidateDrivers.length > 0) {
-      const nearbyDrivers = candidateDrivers
-        .map((driver) => ({
-          ...driver,
-          distance_km: haversineKm(
-            payload.pickup_lat,
-            payload.pickup_lng,
-            driver.current_lat,
-            driver.current_lng
-          ),
-        }))
-        .filter((d) => d.distance_km <= DISPATCH_RADIUS_KM)
-        .sort((a, b) => a.distance_km - b.distance_km)
-        .slice(0, MAX_DRIVERS);
+      // Scheduled: offer to every eligible driver. Immediate: nearest online.
+      const targets = isScheduled
+        ? candidateDrivers.slice(0, MAX_DRIVERS)
+        : candidateDrivers
+            .map((driver) => ({
+              ...driver,
+              distance_km: haversineKm(
+                payload.pickup_lat,
+                payload.pickup_lng,
+                driver.current_lat,
+                driver.current_lng
+              ),
+            }))
+            .filter((d) => d.distance_km <= DISPATCH_RADIUS_KM)
+            .sort((a, b) => a.distance_km - b.distance_km)
+            .slice(0, MAX_DRIVERS);
 
-      if (nearbyDrivers.length > 0) {
+      if (targets.length > 0) {
         const now = new Date();
-        const expiresAt = new Date(
-          now.getTime() + REQUEST_EXPIRY_SECONDS * 1000
-        ).toISOString();
+        // Scheduled offers live until the pickup time; immediate ones for 60s.
+        const expiresAt = isScheduled
+          ? (payload.scheduled_for ??
+              new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString())
+          : new Date(now.getTime() + 60 * 1000).toISOString();
 
-        const driverRequestRows = nearbyDrivers.map((driver) => ({
+        const driverRequestRows = targets.map((driver) => ({
           ride_id: rideRequest.id,
           driver_id: driver.id,
           status: "pending",
@@ -320,11 +336,28 @@ Deno.serve(async (req) => {
         if (dispatchError) {
           console.error("Error inserting driver requests:", dispatchError);
         } else {
-          driverRequestsSent = nearbyDrivers.length;
+          driverRequestsSent = targets.length;
         }
       }
     }
     // ── End driver dispatch ──────────────────────────────────────────────────
+
+    if (isScheduled) {
+      await notifyUser(customer_id, '🕐 Ride Scheduled!', `Your ride has been scheduled. We're offering it to drivers now.`, {
+        type: 'ride_scheduled', ride_id: rideRequest.id,
+      });
+      return new Response(
+        JSON.stringify({
+          ride_id: rideRequest.id,
+          status: "scheduled",
+          payment_status,
+          scheduled_for: payload.scheduled_for,
+          driver_requests_sent: driverRequestsSent,
+          message: "Ride scheduled successfully.",
+        }),
+        { headers: corsHeaders, status: 201 }
+      );
+    }
 
     await notifyUser(customer_id, '🚗 Ride Requested!', 'We\'re searching for a nearby driver. You\'ll be notified when one accepts.', {
       type: 'ride_requested', ride_id: rideRequest.id,

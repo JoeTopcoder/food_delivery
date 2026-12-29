@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../config/app_constants.dart';
+import '../../../widgets/common/smart_home_widgets.dart' show appClosureProvider;
 import '../../../models/user/address_model.dart';
 import '../../../models/ordering/order_model.dart';
 import '../../../providers/auth_user/address_provider.dart';
@@ -725,9 +726,17 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                   // disabled and the order is forced to a scheduled slot (same
                   // rule as the mobile app).
                   Builder(builder: (context) {
-                    final isClosed = restaurantObj != null && !restaurantObj.isCurrentlyOpen;
+                    // Platform-wide "closed today" (admin App Closure) counts as
+                    // closed here too, so ASAP is disabled and a scheduled slot is
+                    // forced — matching the store-hours rule.
+                    final appClosedToday = ref.watch(appClosureProvider).maybeWhen(
+                          data: (c) => c['closed_today'] == true,
+                          orElse: () => false,
+                        );
+                    final isClosed = appClosedToday ||
+                        (restaurantObj != null && !restaurantObj.isCurrentlyOpen);
                     if (isClosed && _scheduledFor == null) {
-                      final earliest = restaurantObj.nextSchedulableTime;
+                      final earliest = restaurantObj?.nextSchedulableTime;
                       if (earliest != null) {
                         Future.microtask(() {
                           if (mounted && _scheduledFor == null) {
@@ -750,7 +759,7 @@ class _WebCustomerCheckoutPageState extends ConsumerState<WebCustomerCheckoutPag
                               border: Border.all(color: const Color(0xFFFF6B5A).withValues(alpha: 0.3)),
                             ),
                             child: Text(
-                              'This restaurant is currently closed. ${restaurantObj.nextOpenLabel}. Your order will be scheduled.',
+                              'This restaurant is currently closed. ${restaurantObj?.nextOpenLabel ?? ''}. Your order will be scheduled.',
                               style: const TextStyle(fontSize: 12.5, color: Color(0xFFC2410C), fontWeight: FontWeight.w500),
                             ),
                           ),

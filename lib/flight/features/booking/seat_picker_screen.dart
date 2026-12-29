@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:food_driver/utils/friendly_error.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/duffel_service.dart';
@@ -96,7 +97,7 @@ class _SeatPickerScreenState extends State<SeatPickerScreen> {
           }
           if (snap.hasError) {
             return _Message(
-              'Could not load the seat map.\n${snap.error}',
+              friendlyError(snap.error),
               onSkip: () => Navigator.of(context).pop(const _NoSeat()),
             );
           }

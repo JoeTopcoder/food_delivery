@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../config/app_constants.dart';
+import '../../widgets/common/smart_home_widgets.dart' show appClosureProvider;
 import '../../models/catalog/restaurant_model.dart';
 import '../../providers/auth_user/user_provider.dart';
 import '../../utils/app_feedback_widgets.dart';
@@ -537,19 +538,25 @@ class _FeaturedSection extends StatelessWidget {
   }
 }
 
-class _RestCard extends StatefulWidget {
+class _RestCard extends ConsumerStatefulWidget {
   final Restaurant restaurant;
   final void Function(Restaurant) onTap;
   const _RestCard({required this.restaurant, required this.onTap});
   @override
-  State<_RestCard> createState() => _RestCardState();
+  ConsumerState<_RestCard> createState() => _RestCardState();
 }
 
-class _RestCardState extends State<_RestCard> {
+class _RestCardState extends ConsumerState<_RestCard> {
   bool _hover = false;
   @override
   Widget build(BuildContext context) {
     final r = widget.restaurant;
+    // Platform-wide "closed today" (admin App Closure) overrides store hours.
+    final appClosedToday = ref.watch(appClosureProvider).maybeWhen(
+          data: (c) => c['closed_today'] == true,
+          orElse: () => false,
+        );
+    final isOpen = r.isCurrentlyOpen && !appClosedToday;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -575,7 +582,7 @@ class _RestCardState extends State<_RestCard> {
               child: r.imageUrl == null
                   ? const Center(child: Icon(Icons.storefront_rounded, size: 40, color: Color(0xFF155EEF)))
                   : Stack(children: [
-                      if (!r.isCurrentlyOpen)
+                      if (!isOpen)
                         Container(
                           decoration: BoxDecoration(
                             color: Colors.black.withValues(alpha: 0.5),

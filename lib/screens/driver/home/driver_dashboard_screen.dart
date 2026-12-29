@@ -19,6 +19,12 @@ import '../../../widgets/home/peak_time_banner.dart';
 import '../../../widgets/driver/driver_priority_card.dart';
 import '../../../widgets/driver/driver_order_alert.dart';
 import '../../../widgets/common/app_map_tiles.dart';
+import 'package:intl/intl.dart';
+import '../../../utils/est_datetime.dart';
+import '../../../modules/rides/providers/ride_providers.dart';
+import '../../../modules/rides/models/driver_ride_offer.dart';
+import '../../../modules/rides/models/ride_driver_request.dart';
+import '../../../modules/rides/utils/ride_alert_sound.dart';
 import '../../../providers/auth_user/user_provider.dart'
     show restaurantServiceProvider, restaurantByIdProvider, orderServiceProvider;
 import '../../../services/driver/delivery_fee_service.dart';
@@ -36,6 +42,10 @@ class DriverDashboardScreen extends ConsumerStatefulWidget {
 class _DriverDashboardScreenState extends ConsumerState<DriverDashboardScreen>
     with SingleTickerProviderStateMixin {
   bool _togglingAvailability = false;
+  bool _switchingWorkMode = false;
+  // Ride offers that have already popped on the dashboard, so each shows once.
+  final Set<String> _shownRideOfferIds = {};
+  bool _ridePopupOpen = false;
   bool _creatingProfile = false;
   bool _redirecting = false;
   late AnimationController _pulseController;
@@ -515,6 +525,288 @@ class _DriverDashboardScreenState extends ConsumerState<DriverDashboardScreen>
     }
   }
 
+  // ── Work-mode selector (what the driver works on today: Food / Rides / Both) ─
+  Future<void> _setWorkMode(
+    Driver driver,
+    String currentUserId,
+    List<String> services,
+  ) async {
+    if (_switchingWorkMode) return;
+    setState(() => _switchingWorkMode = true);
+    try {
+      await ref
+          .read(driverServiceProvider)
+          .updateDriverActiveServices(driver.id, services);
+      await _syncFcmTopics(services);
+      ref.invalidate(driverProfileProvider(currentUserId));
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _switchingWorkMode = false);
+    }
+  }
+
+  Widget _workModeSelector(Driver driver, String currentUserId) {
+    final services = driver.activeServices ?? ['food_delivery'];
+    final hasFood = services.contains('food_delivery');
+    final hasRides = services.contains('ride_sharing');
+    // 0 = Food, 1 = Rides, 2 = Both
+    final selected = hasFood && hasRides ? 2 : (hasRides ? 1 : 0);
+
+    Widget seg(int index, IconData icon, String label, List<String> svc) {
+      final isSel = selected == index;
+      return Expanded(
+        child: GestureDetector(
+          onTap: _switchingWorkMode
+              ? null
+              : () => _setWorkMode(driver, currentUserId, svc),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: isSel ? const Color(0xFF22C55E) : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon,
+                    size: 20,
+                    color: isSel ? Colors.white : const Color(0xFF9AA0B5)),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: isSel ? Colors.white : const Color(0xFF9AA0B5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1C1E2A),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF2A2D3E)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+            child: Row(
+              children: [
+                const Text(
+                  "Today I'm working on",
+                  style: TextStyle(
+                    color: Color(0xFF9AA0B5),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (_switchingWorkMode) ...[
+                  const SizedBox(width: 8),
+                  const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Color(0xFF22C55E)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              seg(0, Icons.restaurant_rounded, 'Food', ['food_delivery']),
+              const SizedBox(width: 6),
+              seg(1, Icons.local_taxi_rounded, 'Rides', ['ride_sharing']),
+              const SizedBox(width: 6),
+              seg(2, Icons.all_inclusive_rounded, 'Both',
+                  ['food_delivery', 'ride_sharing']),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Incoming ride-request popups on the dashboard ─────────────────────────
+  void _onRideOffers(List<DriverRideOffer> offers) {
+    if (!mounted || _ridePopupOpen) return;
+    // Only pop while the dashboard is the visible route (the Ride Sharing screen
+    // runs its own popups when it's on top).
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    final now = DateTime.now();
+    final fresh = offers.where((o) {
+      final pending = o.request.status == RideDriverRequestStatus.pending;
+      final live = o.ride?.scheduledFor != null || o.request.expiresAt.isAfter(now);
+      return pending && live && !_shownRideOfferIds.contains(o.request.id);
+    }).toList();
+    if (fresh.isEmpty) return;
+    final offer = fresh.first;
+    _shownRideOfferIds.add(offer.request.id);
+    RideAlertSound.play();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showRideOfferSheet(offer);
+    });
+  }
+
+  double _rideEarning(DriverRideOffer offer) {
+    final r = offer.ride;
+    if (r == null) return 0;
+    return r.driverEarning ??
+        ((r.estimatedFare ?? 0) * AppConstants.driverPayPercent);
+  }
+
+  Future<void> _showRideOfferSheet(DriverRideOffer offer) async {
+    if (_ridePopupOpen) return;
+    _ridePopupOpen = true;
+    final sym = AppConstants.currencySymbol;
+    final ride = offer.ride;
+    final scheduledFor = ride?.scheduledFor;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final nav = MediaQuery.of(ctx).padding.bottom;
+        return Container(
+          decoration: const BoxDecoration(
+            color: Color(0xFF1E2030),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + nav),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.local_taxi_rounded,
+                      color: Color(0xFFF2541B), size: 24),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      scheduledFor != null
+                          ? 'Scheduled Ride Request'
+                          : 'New Ride Request',
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  Text(
+                    '$sym${_rideEarning(offer).toStringAsFixed(0)}',
+                    style: const TextStyle(
+                        color: Color(0xFF22C55E),
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              const Text('Suggested — tap Bid to set your price',
+                  style: TextStyle(color: Color(0xFF9AA0B5), fontSize: 11)),
+              if (scheduledFor != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Pickup: ${DateFormat('EEE, MMM d · h:mm a').format(toJamaicaOf(scheduledFor.toLocal()))}',
+                  style: const TextStyle(
+                      color: Color(0xFFF59E0B), fontWeight: FontWeight.w700),
+                ),
+              ],
+              const SizedBox(height: 12),
+              _rideRow(Icons.my_location, const Color(0xFF22C55E),
+                  ride?.pickupAddress ?? 'Pickup'),
+              const SizedBox(height: 8),
+              _rideRow(Icons.location_on, const Color(0xFFEF4444),
+                  ride?.destinationAddress ?? 'Destination'),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _declineRideOffer(offer);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFEF4444),
+                        side: const BorderSide(color: Color(0xFF3A2030)),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: const Text('Decline',
+                          style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        // Bidding only: open the Rides screen to place a bid.
+                        Navigator.of(context).pushNamed('/rides/driver/bidding');
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFF2541B),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: const Text('Bid',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800, fontSize: 16)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    _ridePopupOpen = false;
+  }
+
+  Widget _rideRow(IconData icon, Color color, String text) => Row(
+        children: [
+          Icon(icon, color: color, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 13)),
+          ),
+        ],
+      );
+
+  Future<void> _declineRideOffer(DriverRideOffer offer) async {
+    final reqId = offer.request.id;
+    try {
+      await ref
+          .read(rideServiceProvider)
+          .respondToDriverRideRequest(rideDriverRequestId: reqId, accept: false);
+    } catch (_) {
+      // Best-effort; it's already dismissed and marked shown.
+    }
+  }
+
   Widget _buildDashboard(
     Driver driver,
     dynamic authState,
@@ -533,6 +825,17 @@ class _DriverDashboardScreenState extends ConsumerState<DriverDashboardScreen>
     }
 
     final isOnline = driver.isAvailable;
+
+    // Pop up incoming ride requests on the dashboard too (not only inside the
+    // Ride Sharing screen), whenever this driver has rides enabled.
+    final ridesEnabled =
+        (driver.activeServices ?? const ['food_delivery']).contains('ride_sharing');
+    if (ridesEnabled) {
+      ref.listen<AsyncValue<List<DriverRideOffer>>>(
+        driverRideOffersStreamProvider(driver.id),
+        (prev, next) => next.whenData((offers) => _onRideOffers(offers)),
+      );
+    }
 
     if (isOnline) {
       if (!_readyScanScheduled) {
@@ -576,6 +879,11 @@ class _DriverDashboardScreenState extends ConsumerState<DriverDashboardScreen>
           const PeakTimeBanner(
             driver: true,
             margin: EdgeInsets.fromLTRB(16, 4, 16, 0),
+          ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _workModeSelector(driver, currentUserId),
           ),
           const SizedBox(height: 14),
           Padding(
@@ -1800,6 +2108,17 @@ class _DriverDashboardScreenState extends ConsumerState<DriverDashboardScreen>
             ),
           ],
         ),
+        if (AppConstants.serviceRidesEnabled ||
+            (driver.activeServices ?? const []).contains('ride_sharing')) ...[
+          const SizedBox(height: 10),
+          _quickAction(
+            Icons.local_taxi_rounded,
+            'HotBite Rides',
+            'Go online & bid on ride requests',
+            const Color(0xFFF2541B),
+            () => Navigator.of(context).pushNamed('/rides/driver/bidding'),
+          ),
+        ],
         const SizedBox(height: 10),
         Row(
           children: [

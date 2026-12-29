@@ -6,10 +6,7 @@ import '../../core/utils/formatters.dart';
 import '../../core/widgets/fade_in_up.dart';
 import '../../core/widgets/feature_page.dart';
 import '../../data/account_store.dart';
-import '../../data/mock_data.dart';
-import '../../data/trip_store.dart';
-import '../flight_status/flight_status_detail_screen.dart';
-import '../flight_status/tracked_flights.dart';
+import '../../data/flight_bookings_service.dart';
 import '../flight_status/widgets/status_snack.dart';
 import '../home/widgets/section_header.dart';
 import '../select_flight/searching_route.dart';
@@ -30,17 +27,10 @@ class NotificationsScreen extends StatelessWidget {
 
   void _open(BuildContext context, AppNotification n) {
     NotificationFeed.instance.markRead(n);
-    final Widget? page = switch (n) {
-      AppNotification(flight: final flight?) => FlightStatusDetailScreen(
-        flight: flight,
-      ),
-      AppNotification(bookingReference: final reference?) => TripDetailScreen(
-        reference: reference,
-      ),
-      _ => null,
-    };
-    if (page != null) {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+    if (n.bookingReference case final reference?) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => TripDetailScreen(reference: reference)),
+      );
     } else if (n.route case final route?) {
       Navigator.of(context).push(SearchingRoute(query: route));
     }
@@ -60,18 +50,34 @@ class NotificationsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return StreamBuilder<List<FlightBooking>>(
+      stream: FlightBookingsService().myBookingsStream(),
+      builder: (context, snap) {
+        // Feed the inbox from the customer's real bookings as they stream in.
+        // Deferred so notifyListeners never fires during this build.
+        if (snap.hasData) {
+          final data = snap.data!;
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => NotificationFeed.instance.setBookings(data),
+          );
+        }
+        return _buildInbox(context);
+      },
+    );
+  }
+
+  Widget _buildInbox(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([
         NotificationFeed.instance,
         AccountStore.instance,
-        TripStore.instance,
-        TrackedFlights.instance,
       ]),
       builder: (context, _) {
         final NotificationFeed feed = NotificationFeed.instance;
         final List<AppNotification> visible = feed.visible;
         final List<AppNotification> hidden = feed.hidden;
-        final DateTime today = DateUtils.dateOnly(MockData.now);
+        final DateTime now = DateTime.now();
+        final DateTime today = DateUtils.dateOnly(now);
         final List<(String, List<AppNotification>)> groups = [
           (
             'Today',
@@ -98,8 +104,8 @@ class NotificationsScreen extends StatelessWidget {
               child: FadeInUp(
                 child: PageIntro(
                   overline:
-                      '${Fmt.weekday(MockData.now)}, '
-                      '${Fmt.dayMonth(MockData.now)}',
+                      '${Fmt.weekday(now)}, '
+                      '${Fmt.dayMonth(now)}',
                   title: unread == 0
                       ? 'All caught up'
                       : '$unread new ${unread == 1 ? 'alert' : 'alerts'}',

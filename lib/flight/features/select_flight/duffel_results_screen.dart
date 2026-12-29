@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:food_driver/utils/friendly_error.dart';
 import '../../core/theme/app_colors.dart';
 import '../../data/duffel_service.dart';
 import '../../models/models.dart';
@@ -114,7 +115,7 @@ class _DuffelResultsScreenState extends State<DuffelResultsScreen> {
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 32),
                   child: Text(
-                    'Could not load flights.\n${snap.error}',
+                    friendlyError(snap.error),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: AppColors.ink),
                   ),

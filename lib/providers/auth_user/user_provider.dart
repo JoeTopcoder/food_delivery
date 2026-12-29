@@ -1015,10 +1015,23 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
         state = list;
         // Re-mirror a restored cart so the admin view is current.
         if (list.isNotEmpty) _scheduleServerSync();
+        else _flushEmptyToServer();
+      } else {
+        // No local cart → make sure the server row is gone too. This reconciles
+        // carts cleared while the debounce never fired, on another device, or
+        // after a reinstall, so the daily nudge never targets an empty cart.
+        _flushEmptyToServer();
       }
     } catch (e) {
       AppLogger.error('Cart load error: $e');
     }
+  }
+
+  // Delete the server mirror NOW (no debounce). Used for definite empties:
+  // clearCart and an empty cart at startup.
+  void _flushEmptyToServer() {
+    _syncTimer?.cancel();
+    syncCartSnapshot('food', const [], null);
   }
 
   Future<void> _persist() async {
@@ -1217,6 +1230,9 @@ class CartNotifier extends StateNotifier<List<CartItem>> {
   void clearCart() {
     state = [];
     _persist();
+    // Clearing is a definite intent — flush the empty state to the server
+    // immediately rather than waiting on (and risking losing) the debounce.
+    _flushEmptyToServer();
   }
 
   double getSubtotal() {
@@ -1307,10 +1323,19 @@ class GroceryCartNotifier extends StateNotifier<List<CartItem>> {
         state = list;
         // Re-mirror a restored cart so the admin view is current.
         if (list.isNotEmpty) _scheduleServerSync();
+        else _flushEmptyToServer();
+      } else {
+        _flushEmptyToServer();
       }
     } catch (e) {
       AppLogger.error('Grocery cart load error: $e');
     }
+  }
+
+  // Delete the grocery server mirror NOW (no debounce).
+  void _flushEmptyToServer() {
+    _syncTimer?.cancel();
+    syncCartSnapshot('grocery', const [], null);
   }
 
   Future<void> _persist() async {
@@ -1397,6 +1422,7 @@ class GroceryCartNotifier extends StateNotifier<List<CartItem>> {
   void clearCart() {
     state = [];
     _persist();
+    _flushEmptyToServer();
   }
 
   double getSubtotal() {

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
 import '../features/auth/screens/auth_launch_gate_screen.dart';
 import '../modules/car_services/screens/provider/car_service_provider_dashboard_screen.dart';
+import '../modules/pharmacy/screens/pharmacy/pharmacy_dashboard_screen.dart';
 import '../modules/laundry/screens/provider/laundry_provider_dashboard_screen.dart';
 import '../providers/auth_user/auth_provider.dart';
 import '../screens/driver/home/driver_dashboard_screen.dart';
@@ -499,6 +500,16 @@ class _RoleConfig {
           subtitle: 'Manage your car service business',
           loadingText: 'Loading your dashboard...',
         );
+      case 'pharmacy':
+        return const _RoleConfig(
+          gradientStart: Color(0xFF0B3B2C),
+          gradientEnd: Color(0xFF0E7A5F),
+          iconColor: Color(0xFF34D399),
+          icon: Icons.local_pharmacy_rounded,
+          title: 'Pharmacy Console',
+          subtitle: 'Review, price & release orders',
+          loadingText: 'Loading your queue...',
+        );
       default: // customer
         return const _RoleConfig(
           gradientStart: Color(0xFF0B1220),
@@ -698,6 +709,12 @@ class _AppLaunchSplashState extends ConsumerState<AppLaunchSplash> {
           destination = const RoleGuard(
             allowedRoles: ['service_provider'],
             child: CarServiceProviderDashboardScreen(),
+          );
+          break;
+        case 'pharmacy':
+          destination = const RoleGuard(
+            allowedRoles: ['pharmacy'],
+            child: PharmacyDashboardScreen(),
           );
           break;
         case 'laundry_provider':

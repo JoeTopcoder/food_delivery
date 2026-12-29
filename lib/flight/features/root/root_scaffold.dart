@@ -10,7 +10,6 @@ import '../../core/widgets/brand_tab_page.dart';
 import '../../core/widgets/gradient_app_bar.dart';
 import '../flight_status/flight_status_screen.dart';
 import '../home/home_screen.dart';
-import '../profile/profile_screen.dart';
 import '../scan/scan_screen.dart';
 import '../trips/my_flights_screen.dart';
 import 'widgets/premium_bottom_nav.dart';
@@ -75,7 +74,7 @@ class _RootScaffoldState extends State<RootScaffold>
   /// After Home has settled in, the inner tabs are built quietly offstage,
   /// one at a time, so even the first visit to each is a plain cross-fade.
   void _prebuildTabs() {
-    for (final (int i, int tab) in [1, 2, 3].indexed) {
+    for (final (int i, int tab) in [1, 2].indexed) {
       _prebuild.add(
         Timer(Duration(milliseconds: 1600 + i * 450), () {
           if (mounted && !_built.contains(tab)) {
@@ -152,7 +151,7 @@ class _RootScaffoldState extends State<RootScaffold>
               // The inner tabs: only the page changes as they change — it
               // fades and lifts in under a bar that stays exactly where it is.
               // Each is built once and kept, offstage while it is not shown.
-              for (final int tab in const [1, 2, 3])
+              for (final int tab in const [1, 2])
                 if (_built.contains(tab))
                   Positioned.fill(
                     // Every layer is keyed, so a tab joining the stack later
@@ -166,8 +165,7 @@ class _RootScaffoldState extends State<RootScaffold>
                         child: AppBackground(
                           child: switch (tab) {
                             1 => const MyFlightsScreen(),
-                            2 => const FlightStatusScreen(),
-                            _ => const ProfileScreen(),
+                            _ => const FlightStatusScreen(),
                           },
                         ),
                       ),
@@ -305,8 +303,7 @@ class _TabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final (String title, Widget action) = switch (tab) {
       1 => (MyFlightsScreen.barTitle, MyFlightsScreen.barAction(context)),
-      2 => (FlightStatusScreen.barTitle, FlightStatusScreen.barAction(context)),
-      _ => (ProfileScreen.barTitle, ProfileScreen.barAction(context)),
+      _ => (FlightStatusScreen.barTitle, FlightStatusScreen.barAction(context)),
     };
 
     return GradientAppBar(

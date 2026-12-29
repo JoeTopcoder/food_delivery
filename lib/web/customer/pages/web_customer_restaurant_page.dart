@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/app_constants.dart';
+import '../../../widgets/common/smart_home_widgets.dart' show appClosureProvider;
 import '../../../models/catalog/menu_model.dart';
 import '../../../models/catalog/restaurant_model.dart';
 import '../../../providers/auth_user/user_provider.dart';
@@ -104,14 +105,20 @@ class _WebCustomerRestaurantPageState extends ConsumerState<WebCustomerRestauran
 
 // ── Hero header ───────────────────────────────────────────────────────────────
 
-class _RestaurantHero extends StatelessWidget {
+class _RestaurantHero extends ConsumerWidget {
   final Restaurant restaurant;
   final VoidCallback onBack;
   const _RestaurantHero({required this.restaurant, required this.onBack});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final r = restaurant;
+    // Platform-wide "closed today" (admin App Closure) overrides store hours.
+    final appClosedToday = ref.watch(appClosureProvider).maybeWhen(
+          data: (c) => c['closed_today'] == true,
+          orElse: () => false,
+        );
+    final isOpen = r.isCurrentlyOpen && !appClosedToday;
     return Container(
       height: 200,
       width: double.infinity,
@@ -189,10 +196,10 @@ class _RestaurantHero extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: r.isCurrentlyOpen ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                  color: isOpen ? const Color(0xFF10B981) : const Color(0xFFEF4444),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: Text(r.isCurrentlyOpen ? 'Open Now' : 'Closed', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+                child: Text(isOpen ? 'Open Now' : 'Closed', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
               ),
             ],
           ),

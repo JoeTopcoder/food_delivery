@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:food_driver/utils/friendly_error.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/brand_tab_page.dart';
 import '../../core/widgets/fade_in_up.dart';
@@ -69,7 +70,7 @@ class _FlightStatusScreenState extends State<FlightStatusScreen> {
                 return _Empty(
                   icon: Icons.error_outline_rounded,
                   title: 'Could not load flights',
-                  body: '${snap.error}',
+                  body: friendlyError(snap.error),
                   onRetry: _refresh,
                 );
               }

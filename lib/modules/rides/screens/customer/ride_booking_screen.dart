@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:food_driver/utils/app_logger.dart';
+import 'package:food_driver/utils/friendly_error.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -81,6 +82,115 @@ class _PlaceSuggestion {
     required this.displayName,
     required this.latLng,
   });
+}
+
+/// Removes Jamaica's three archaic counties (Surrey / Middlesex / Cornwall),
+/// which Nominatim appends but Jamaicans never use in an address, plus the
+/// redundant "County" tail. e.g.
+///   "Half Way Tree, Kencot, Saint Andrew, Surrey County, Kingston 10, Jamaica"
+///   → "Half Way Tree, Kencot, Saint Andrew, Kingston 10, Jamaica"
+String _stripCounty(String s) {
+  final cleaned = s
+      .split(',')
+      .map((p) => p.trim())
+      .where((p) => !RegExp(r'^(Surrey|Middlesex|Cornwall)\s+County$', caseSensitive: false).hasMatch(p))
+      .join(', ');
+  return cleaned;
+}
+
+/// A built-in gazetteer of common Jamaican places. Nominatim does not do
+/// prefix/typeahead well on Jamaica's sparse OSM data (typing "ha" returns
+/// nothing), so these give instant local suggestions as the user types, merged
+/// with the online results. Kingston & St Andrew are covered most densely since
+/// that is where rides launch first.
+class _JmPlace {
+  final String name, area;
+  final double lat, lng;
+  const _JmPlace(this.name, this.area, this.lat, this.lng);
+}
+
+const List<_JmPlace> _jmPlaces = [
+  // ── Kingston & St Andrew ──
+  _JmPlace('Half Way Tree', 'St Andrew', 18.0119, -76.7975),
+  _JmPlace('New Kingston', 'St Andrew', 18.0098, -76.7890),
+  _JmPlace('Cross Roads', 'Kingston', 17.9925, -76.7865),
+  _JmPlace('Liguanea', 'St Andrew', 18.0160, -76.7600),
+  _JmPlace('Papine', 'St Andrew', 18.0250, -76.7430),
+  _JmPlace('UWI Mona', 'St Andrew', 18.0059, -76.7466),
+  _JmPlace('UTech Jamaica', 'St Andrew', 18.0170, -76.7435),
+  _JmPlace('Constant Spring', 'St Andrew', 18.0380, -76.7980),
+  _JmPlace('Constant Spring Road', 'St Andrew', 18.0280, -76.7960),
+  _JmPlace('Manor Park', 'St Andrew', 18.0560, -76.7960),
+  _JmPlace('Stony Hill', 'St Andrew', 18.0870, -76.7850),
+  _JmPlace('Red Hills', 'St Andrew', 18.0560, -76.8260),
+  _JmPlace('Hughenden', 'St Andrew', 18.0330, -76.7840),
+  _JmPlace('Barbican', 'St Andrew', 18.0230, -76.7680),
+  _JmPlace('Hope Road', 'St Andrew', 18.0130, -76.7560),
+  _JmPlace('Hope Pastures', 'St Andrew', 18.0140, -76.7450),
+  _JmPlace('Mona', 'St Andrew', 18.0100, -76.7470),
+  _JmPlace('August Town', 'St Andrew', 18.0200, -76.7340),
+  _JmPlace('Hagley Park Road', 'St Andrew', 18.0030, -76.8120),
+  _JmPlace('Half Way Tree Road', 'St Andrew', 18.0050, -76.7920),
+  _JmPlace('Molynes Road', 'St Andrew', 18.0150, -76.8160),
+  _JmPlace('Washington Boulevard', 'St Andrew', 18.0330, -76.8290),
+  _JmPlace('Duhaney Park', 'St Andrew', 18.0280, -76.8360),
+  _JmPlace('Pembroke Hall', 'St Andrew', 18.0330, -76.8180),
+  _JmPlace('Patrick City', 'St Andrew', 18.0160, -76.8320),
+  _JmPlace('Portmore', 'St Catherine', 17.9550, -76.8790),
+  _JmPlace('Harbour View', 'St Andrew', 17.9410, -76.7120),
+  _JmPlace('Mountain View', 'Kingston', 17.9770, -76.7680),
+  _JmPlace('Downtown Kingston', 'Kingston', 17.9690, -76.7920),
+  _JmPlace('Tivoli Gardens', 'Kingston', 17.9690, -76.8020),
+  _JmPlace('Trench Town', 'Kingston', 17.9820, -76.8020),
+  _JmPlace('Denham Town', 'Kingston', 17.9720, -76.8010),
+  _JmPlace('Norman Manley International Airport', 'Kingston', 17.9357, -76.7875),
+  _JmPlace('Tinson Pen Aerodrome', 'Kingston', 17.9886, -76.8237),
+  _JmPlace('Devon House', 'St Andrew', 18.0170, -76.7840),
+  _JmPlace('Emancipation Park', 'St Andrew', 18.0090, -76.7880),
+  _JmPlace('National Stadium', 'Kingston', 17.9930, -76.7720),
+  _JmPlace('Sovereign Centre', 'St Andrew', 18.0160, -76.7640),
+  _JmPlace('Pavilion Mall', 'St Andrew', 18.0130, -76.7960),
+  _JmPlace('Kingston Waterfront', 'Kingston', 17.9660, -76.7920),
+  _JmPlace('Spanish Town', 'St Catherine', 17.9910, -76.9570),
+  _JmPlace('Old Harbour', 'St Catherine', 17.9410, -77.1080),
+  // ── Other parishes / towns ──
+  _JmPlace('Montego Bay', 'St James', 18.4762, -77.8939),
+  _JmPlace('Sangster International Airport', 'Montego Bay', 18.5037, -77.9134),
+  _JmPlace('Ocho Rios', 'St Ann', 18.4070, -77.1030),
+  _JmPlace('Mandeville', 'Manchester', 18.0410, -77.5070),
+  _JmPlace('May Pen', 'Clarendon', 17.9650, -77.2450),
+  _JmPlace('Port Antonio', 'Portland', 18.1790, -76.4590),
+  _JmPlace('Savanna-la-Mar', 'Westmoreland', 18.2190, -78.1330),
+  _JmPlace('Negril', 'Westmoreland', 18.2680, -78.3490),
+  _JmPlace('Falmouth', 'Trelawny', 18.4910, -77.6560),
+  _JmPlace('Lucea', 'Hanover', 18.4510, -78.1740),
+  _JmPlace('Black River', 'St Elizabeth', 18.0260, -77.8490),
+  _JmPlace('Santa Cruz', 'St Elizabeth', 18.0510, -77.7030),
+  _JmPlace('Linstead', 'St Catherine', 18.1370, -77.0320),
+  _JmPlace('Morant Bay', 'St Thomas', 17.8820, -76.4090),
+  _JmPlace('Brown\u2019s Town', 'St Ann', 18.3870, -77.3680),
+  _JmPlace('Christiana', 'Manchester', 18.1770, -77.4910),
+];
+
+/// Local gazetteer matches for [query] — case-insensitive, prefix matches
+/// ranked above contains matches. Returns up to 6 as _PlaceSuggestion.
+List<_PlaceSuggestion> _localMatches(String query) {
+  final q = query.trim().toLowerCase();
+  if (q.length < 2) return const [];
+  final prefix = <_JmPlace>[], contains = <_JmPlace>[];
+  for (final p in _jmPlaces) {
+    final n = p.name.toLowerCase();
+    if (n.startsWith(q)) {
+      prefix.add(p);
+    } else if (n.contains(q)) {
+      contains.add(p);
+    }
+  }
+  return [...prefix, ...contains].take(6).map((p) => _PlaceSuggestion(
+        exactAddress: '${p.name}, ${p.area}',
+        displayName: '${p.name}, ${p.area}, Jamaica',
+        latLng: LatLng(p.lat, p.lng),
+      )).toList();
 }
 
 /// Builds a lot-accurate address from Nominatim data.
@@ -177,8 +287,8 @@ String _buildExactAddress(
 
   if (parts.isNotEmpty) return parts.join(', ');
 
-  // Fallback: first 3 comma-parts of display_name
-  return displayName.split(',').take(3).join(',').trim();
+  // Fallback: first 3 comma-parts of display_name (county stripped)
+  return _stripCounty(displayName).split(',').take(3).join(',').trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -245,6 +355,12 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
   _Airport? _dropoffAirport;
   final _terminalController = TextEditingController();
 
+  // Bidding (name-your-price) rides — shown only when the service is live.
+  // Bidding (InDriver-style) is the default ride flow; the DB flag can still
+  // turn it off, but we default ON so a slow flag read never drops the customer
+  // onto the old fixed-fare path.
+  bool _biddingEnabled = true;
+
   @override
   void initState() {
     super.initState();
@@ -254,6 +370,32 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
       _applyAirportPrefill();
       _calculateFare();
       _detectCountryFromGps();
+      _loadBiddingFlag();
+    });
+  }
+
+  /// The passenger-offer model is gated by app_config.service_rides_enabled; it
+  /// stays hidden until an admin flips the master switch on the Launch tab.
+  Future<void> _loadBiddingFlag() async {
+    try {
+      final row = await SupabaseConfig.client
+          .from('app_config').select('value').eq('key', 'service_rides_enabled').maybeSingle();
+      // Default ON; only an explicit 'false' turns bidding off.
+      if (mounted) setState(() => _biddingEnabled = '${row?['value']}' != 'false');
+    } catch (_) {/* keep default ON */}
+  }
+
+  /// Hand the already-picked pickup/destination to the new offer flow.
+  void _goToBidding() {
+    if (_destinationLatLng == null) return;
+    Navigator.of(context).pushNamed('/rides/offer', arguments: {
+      'pickupLat': _pickupLatLng.latitude, 'pickupLng': _pickupLatLng.longitude,
+      'destLat': _destinationLatLng!.latitude, 'destLng': _destinationLatLng!.longitude,
+      'pickupAddress': _pickupController.text.trim().isEmpty ? 'Pickup' : _pickupController.text.trim(),
+      'destAddress': _destinationController.text.trim().isEmpty ? 'Destination' : _destinationController.text.trim(),
+      'areaId': 'kingston',
+      'rideType': (_pickupAirport != null || _dropoffAirport != null) ? 'airport' : 'city',
+      'paymentMethod': _selectedPaymentMethod,
     });
   }
 
@@ -508,9 +650,14 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
     );
   }
 
+  // Rough bounding box around Jamaica (west, north, east, south) used to keep
+  // the fallback search inside the country instead of returning foreign streets.
+  static const _jamaicaViewbox = '-78.6,18.7,-75.9,17.5';
+
   Future<List<_PlaceSuggestion>> _nominatimSearch(
     String query, {
     String? countryCode,
+    bool boundedToJamaica = false,
   }) async {
     final params = <String, String>{
       'q': query.trim(),
@@ -520,8 +667,12 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
       'extratags': '1',
       'namedetails': '1',
       'zoom': '18', // building-level detail — maximises house_number in response
+      // Always bias ranking toward Jamaica.
+      'viewbox': _jamaicaViewbox,
     };
     if (countryCode != null) params['countrycodes'] = countryCode;
+    // Hard-restrict results to the Jamaica box (used for the fallback).
+    if (boundedToJamaica) params['bounded'] = '1';
 
     final uri = Uri.https('nominatim.openstreetmap.org', '/search', params);
     final resp = await http.get(uri, headers: {
@@ -538,7 +689,7 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
       final namedetails = e['namedetails'] as Map<String, dynamic>?;
       final featureName = namedetails?['name'] as String?;
       return _PlaceSuggestion(
-        displayName: display,
+        displayName: _stripCounty(display),
         exactAddress: _buildExactAddress(addressObj, display,
             extratags: extratags, featureName: featureName),
         latLng: LatLng(
@@ -565,10 +716,20 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
       // Try with country restriction first (faster, more local)
       var results = await _nominatimSearch(query, countryCode: _searchCountryCode);
 
-      // Jamaica has limited OSM data — fall back to global search if no results
-      if (results.isEmpty) {
-        results = await _nominatimSearch(query);
+      // Jamaica has limited OSM data — if the country-code filter misses, retry
+      // bounded to the Jamaica box (catches results whose country tag Nominatim
+      // dropped) rather than falling back to a worldwide search that would
+      // surface foreign streets of the same name.
+      if (results.isEmpty && _searchCountryCode == 'jm') {
+        results = await _nominatimSearch(query, boundedToJamaica: true);
+      } else if (results.isEmpty) {
+        results = await _nominatimSearch(query, countryCode: _searchCountryCode, boundedToJamaica: true);
       }
+
+      // Merge built-in Jamaica gazetteer matches to the front — these give
+      // instant typeahead for common places that Nominatim misses on short
+      // or partial queries (e.g. "ha" → Half Way Tree).
+      results = [..._localMatches(query), ...results];
 
       // Deduplicate by exactAddress (Nominatim can return multiple objects
       // for the same road — e.g. road + named place — that resolve identically).
@@ -605,11 +766,13 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
         _noResults = results.isEmpty;
       });
     } catch (_) {
+      // Network/geocoder failure — still offer the built-in gazetteer matches.
       if (!mounted) return;
+      final local = _localMatches(query);
       setState(() {
-        _suggestions = [];
+        _suggestions = local;
         _fetchingSuggestions = false;
-        _noResults = false;
+        _noResults = local.isEmpty;
       });
     }
   }
@@ -1021,7 +1184,7 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Failed to book ride: $e')));
+        ).showSnackBar(SnackBar(content: Text(friendlyError(e))));
       }
     } finally {
       if (mounted) setState(() => _isConfirming = false);
@@ -1130,6 +1293,9 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
               ),
 
               // ── Bottom fare/confirm card ──────────────────────────
+              // Bidding only (InDrive-style): when rides bidding is enabled the
+              // confirm button takes the passenger to the offer flow (set fare →
+              // drivers bid → pick a driver) instead of booking a fixed fare.
               _BottomCard(
                 fareData: _fareData,
                 isLoadingFare: _isLoadingFare,
@@ -1137,10 +1303,11 @@ class _RideBookingScreenState extends ConsumerState<RideBookingScreen> {
                 scheduledFor: _scheduledFor,
                 isAirport: _pickupAirport != null || _dropoffAirport != null,
                 selectedPaymentMethod: _selectedPaymentMethod,
+                biddingMode: _biddingEnabled,
                 onPaymentMethodChanged: (m) =>
                     setState(() => _selectedPaymentMethod = m),
                 onCalculate: _calculateFare,
-                onConfirm: _confirmRide,
+                onConfirm: _biddingEnabled ? _goToBidding : _confirmRide,
                 onRecalculate: _calculateFare,
                 onPickSchedule: _pickScheduleDateTime,
                 onClearSchedule: _clearSchedule,
@@ -1657,6 +1824,7 @@ class _BottomCard extends StatelessWidget {
   final DateTime? scheduledFor;
   final bool isAirport;
   final String selectedPaymentMethod;
+  final bool biddingMode;
   final ValueChanged<String> onPaymentMethodChanged;
   final VoidCallback onCalculate;
   final VoidCallback onConfirm;
@@ -1675,6 +1843,7 @@ class _BottomCard extends StatelessWidget {
     required this.onRecalculate,
     required this.onPickSchedule,
     required this.onClearSchedule,
+    this.biddingMode = false,
     this.scheduledFor,
     this.isAirport = false,
   });
@@ -1703,6 +1872,7 @@ class _BottomCard extends StatelessWidget {
               scheduledFor: scheduledFor,
               isAirport: isAirport,
               selectedPaymentMethod: selectedPaymentMethod,
+              biddingMode: biddingMode,
               onPaymentMethodChanged: onPaymentMethodChanged,
               onConfirm: onConfirm,
               onRecalculate: onRecalculate,
@@ -1769,6 +1939,7 @@ class _FareContent extends ConsumerWidget {
   final DateTime? scheduledFor;
   final bool isAirport;
   final String selectedPaymentMethod;
+  final bool biddingMode;
   final ValueChanged<String> onPaymentMethodChanged;
   final VoidCallback onConfirm;
   final VoidCallback onRecalculate;
@@ -1777,6 +1948,7 @@ class _FareContent extends ConsumerWidget {
 
   const _FareContent({
     required this.fareData,
+    this.biddingMode = false,
     required this.isConfirming,
     required this.selectedPaymentMethod,
     required this.onPaymentMethodChanged,
@@ -1985,11 +2157,13 @@ class _FareContent extends ConsumerWidget {
                     ),
                   )
                 : Text(
-                    scheduledFor != null
-                        ? 'Schedule Ride'
-                        : isAirport
-                            ? 'Confirm Airport Ride'
-                            : 'Confirm Ride',
+                    biddingMode
+                        ? 'Request Ride'
+                        : scheduledFor != null
+                            ? 'Schedule Ride'
+                            : isAirport
+                                ? 'Confirm Airport Ride'
+                                : 'Confirm Ride',
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,

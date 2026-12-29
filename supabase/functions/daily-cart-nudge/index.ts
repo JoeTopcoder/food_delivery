@@ -13,7 +13,9 @@
 // app_config keys (all optional):
 //   daily_cart_nudge_enabled    'true' | 'false'            (default true)
 //   daily_cart_nudge_promo_code pin a specific code         (default: auto-pick)
-//   daily_cart_nudge_target     'all' | 'active' | 'inactive' (default 'all')
+//   daily_cart_nudge_target     'carts' | 'all' | 'active' | 'inactive' (default 'carts')
+//                               'carts' = only customers with a non-empty saved cart
+//   daily_cart_nudge_cart_max_age_days  skip carts older than this (default 14)
 //
 // Sends only push (no DB trigger, so no FCM recursion). Returns a summary.
 
@@ -184,6 +186,23 @@ function discountPhrase(p: Promo): string {
 
 // ── Recipient resolution ────────────────────────────────────────────────────
 async function recipients(target: string): Promise<string[]> {
+  // Default: only customers who actually have something sitting in their cart.
+  // The app deletes the customer_carts row when the cart is emptied, so a row
+  // here means a real, non-empty cart. Carts older than the max-age cutoff are
+  // treated as abandoned and skipped so we don't nudge the same stale cart
+  // forever.
+  if (target === "carts" || !target) {
+    const maxAgeDays = Number((await cfg("daily_cart_nudge_cart_max_age_days")) ?? "14");
+    const cutoff = new Date(Date.now() - (maxAgeDays > 0 ? maxAgeDays : 14) * 864e5).toISOString();
+    const { data } = await admin
+      .from("customer_carts")
+      .select("user_id,item_count,updated_at")
+      .gt("item_count", 0)
+      .gte("updated_at", cutoff);
+    return Array.from(
+      new Set((data ?? []).map((c: { user_id: string }) => c.user_id)),
+    ).filter(Boolean);
+  }
   if (target === "active") {
     const since = new Date(Date.now() - 30 * 864e5).toISOString();
     const { data } = await admin.from("orders").select("user_id").gte("created_at", since);
@@ -331,7 +350,7 @@ Deno.serve(async (req) => {
     // Tail re-used by the personalized bodies so they still carry the promo.
     const promoTail = `Check out now with code ${c} for ${d}${minPart} — we'll bring it to you. 🛵`;
 
-    const target = (await cfg("daily_cart_nudge_target")) || "all";
+    const target = (await cfg("daily_cart_nudge_target")) || "carts";
     const ids = await recipients(target);
 
     // Per-user cart headlines → customers with something waiting get a push that

@@ -31,7 +31,6 @@ const kNavDestinations = <NavDestination>[
   NavDestination(label: 'Home', glyph: NavGlyph.home, id: 'Home'),
   NavDestination(label: 'Flights', glyph: NavGlyph.flights, id: 'My Flights'),
   NavDestination(label: 'Status', glyph: NavGlyph.status, id: 'Status'),
-  NavDestination(label: 'Profile', glyph: NavGlyph.profile, id: 'Profile'),
 ];
 
 /// The app's tab bar, in liquid glass, in the home page's own style.

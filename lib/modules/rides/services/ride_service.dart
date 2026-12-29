@@ -998,47 +998,31 @@ class RideService {
                 .map((r) => Map<String, dynamic>.from(r))
                 .toList();
           }
-          // Fetch driver + user info for offered drivers
-          final driversResp = await _supabase
-              .from('drivers')
-              .select('id, rating, vehicle_type, vehicle_make, vehicle_model, vehicle_color, plate_number, user_id')
-              .inFilter('id', offeredDriverIds);
-          final driverList = driversResp as List<dynamic>;
-          final userIds = driverList
-              .map((d) => d['user_id'] as String?)
-              .where((id) => id != null)
-              .cast<String>()
-              .toList();
-          List<dynamic> userList = [];
-          if (userIds.isNotEmpty) {
-            userList = await _supabase
-                .from('users')
-                .select('id, name, email')
-                .inFilter('id', userIds) as List<dynamic>;
-          }
-          final driverMap = {
-            for (final d in driverList) d['id'] as String: d
-          };
-          final userMap = {
-            for (final u in userList) u['id'] as String: u
+          // Enrich via a SECURITY DEFINER RPC. A customer can't read another
+          // user's drivers/users rows directly (RLS), which left every card as
+          // "Driver / New / Vehicle"; the RPC returns the offered drivers' card
+          // info (name, rating, trips, vehicle + plate), gated to the ride owner.
+          final cards = await _supabase.rpc(
+            'rides_offer_driver_cards',
+            params: {'p_ride_id': rideId},
+          );
+          final driverMap = <String, Map<String, dynamic>>{
+            for (final c in (cards as List))
+              (c as Map)['driver_id'] as String: Map<String, dynamic>.from(c),
           };
           return offeredRows.map((r) {
             final driverId = r['driver_id'] as String;
-            final driver = driverMap[driverId];
-            final userId = driver?['user_id'] as String?;
-            final user = userId != null ? userMap[userId] : null;
-            final name = (user?['name'] as String?)?.isNotEmpty == true
-                ? user!['name'] as String
-                : (user?['email'] as String?)?.split('@').first ?? 'Driver';
+            final d = driverMap[driverId];
             return {
               ...Map<String, dynamic>.from(r),
-              'driver_name': name,
-              'driver_rating': (driver?['rating'] as num?)?.toDouble() ?? 0.0,
-              'vehicle_type': driver?['vehicle_type'] as String? ?? '',
-              'vehicle_make': driver?['vehicle_make'] as String? ?? '',
-              'vehicle_model': driver?['vehicle_model'] as String? ?? '',
-              'vehicle_color': driver?['vehicle_color'] as String? ?? '',
-              'plate_number': driver?['plate_number'] as String? ?? '',
+              'driver_name': (d?['driver_name'] as String?) ?? 'Driver',
+              'driver_rating': (d?['driver_rating'] as num?)?.toDouble() ?? 0.0,
+              'driver_trips': (d?['driver_trips'] as num?)?.toInt() ?? 0,
+              'vehicle_type': d?['vehicle_type'] as String? ?? '',
+              'vehicle_make': d?['vehicle_make'] as String? ?? '',
+              'vehicle_model': d?['vehicle_model'] as String? ?? '',
+              'vehicle_color': d?['vehicle_color'] as String? ?? '',
+              'plate_number': d?['plate_number'] as String? ?? '',
             };
           }).toList();
         });

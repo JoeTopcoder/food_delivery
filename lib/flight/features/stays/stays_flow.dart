@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:food_driver/utils/friendly_error.dart';
 import '../../../services/payment/payment_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
@@ -323,7 +324,7 @@ class _StayDestinationSheetState extends State<_StayDestinationSheet> {
       final r = await widget.stays.suggest(q);
       if (mounted) setState(() { _results = r; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() { _loading = false; _error = e.toString().replaceFirst('Exception: ', ''); });
+      if (mounted) setState(() { _loading = false; _error = friendlyError(e); });
     }
   }
 
@@ -439,7 +440,7 @@ class _StayResultsScreenState extends State<StayResultsScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
-            return _ErrorState(message: snap.error.toString().replaceFirst('Exception: ', ''));
+            return _ErrorState(message: friendlyError(snap.error));
           }
           final results = snap.data ?? const [];
           if (results.isEmpty) {
@@ -625,7 +626,7 @@ class _StayDetailScreenState extends State<StayDetailScreen> {
                   if (snap.connectionState == ConnectionState.waiting)
                     const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())),
                   if (snap.hasError)
-                    _ErrorState(message: snap.error.toString().replaceFirst('Exception: ', '')),
+                    _ErrorState(message: friendlyError(snap.error)),
                   if (snap.hasData)
                     for (final room in acc.rooms)
                       for (final rate in room.rates)
@@ -776,7 +777,7 @@ class _StayCheckoutScreenState extends State<StayCheckoutScreen> {
       final q = await _stays.quote(widget.rate.id);
       if (mounted) setState(() { _quote = q; _loadingQuote = false; });
     } catch (e) {
-      if (mounted) setState(() { _loadingQuote = false; _error = e.toString().replaceFirst('Exception: ', ''); });
+      if (mounted) setState(() { _loadingQuote = false; _error = friendlyError(e); });
     }
   }
 
@@ -837,7 +838,7 @@ class _StayCheckoutScreenState extends State<StayCheckoutScreen> {
       ));
     } catch (e) {
       if (!mounted) return;
-      setState(() { _submitting = false; _error = e.toString().replaceFirst('Exception: ', ''); });
+      setState(() { _submitting = false; _error = friendlyError(e); });
     }
   }
 

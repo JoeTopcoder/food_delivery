@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:food_driver/utils/friendly_error.dart';
 import '../../../services/payment/payment_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
@@ -265,7 +266,7 @@ class _CarResultsScreenState extends State<CarResultsScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (snap.hasError) {
-            return _ErrorState(message: snap.error.toString().replaceFirst('Exception: ', ''));
+            return _ErrorState(message: friendlyError(snap.error));
           }
           final rates = snap.data ?? const [];
           if (rates.isEmpty) {
@@ -418,7 +419,7 @@ class _CarCheckoutScreenState extends State<CarCheckoutScreen> {
       final q = await _cars.quote(widget.rate.id);
       if (mounted) setState(() { _quote = q; _loadingQuote = false; });
     } catch (e) {
-      if (mounted) setState(() { _loadingQuote = false; _error = e.toString().replaceFirst('Exception: ', ''); });
+      if (mounted) setState(() { _loadingQuote = false; _error = friendlyError(e); });
     }
   }
 

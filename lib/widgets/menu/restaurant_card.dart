@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/catalog/restaurant_model.dart';
 import '../../utils/app_theme.dart';
 import '../common/app_cached_image.dart';
 import '../common/favorite_heart_button.dart';
+import '../common/smart_home_widgets.dart' show appClosureProvider;
 import '../../core/utils/responsive.dart';
 import '../../utils/rating_format.dart';
 
-class RestaurantCard extends StatelessWidget {
+class RestaurantCard extends ConsumerWidget {
   final Restaurant restaurant;
   final VoidCallback onTap;
 
@@ -23,8 +25,14 @@ class RestaurantCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final isOpen = restaurant.isCurrentlyOpen;
+  Widget build(BuildContext context, WidgetRef ref) {
+    // A platform-wide "closed today" (admin App Closure) overrides each store's
+    // own hours — if HotBite is closed for the day, every store reads Closed.
+    final appClosedToday = ref.watch(appClosureProvider).maybeWhen(
+          data: (c) => c['closed_today'] == true,
+          orElse: () => false,
+        );
+    final isOpen = restaurant.isCurrentlyOpen && !appClosedToday;
     final cardPadding = Responsive.cardPadding(context);
     final spacing = Responsive.spacing(context);
     final imageHeight = Responsive.restaurantCardAspectRatio(context) > 0.65

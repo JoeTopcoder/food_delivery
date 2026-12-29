@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/app_constants.dart';
 import '../../../models/catalog/restaurant_model.dart';
+import '../../../widgets/common/smart_home_widgets.dart' show appClosureProvider;
 import '../../../providers/auth_user/auth_provider.dart';
 import '../../../providers/rewards/premium_providers.dart';
 import '../../../utils/app_feedback_widgets.dart';
@@ -66,16 +67,16 @@ class WebCustomerFavoritesPage extends ConsumerWidget {
   }
 }
 
-class _FavCard extends StatefulWidget {
+class _FavCard extends ConsumerStatefulWidget {
   final Map<String, dynamic> data;
   final void Function(Restaurant) onTap;
   const _FavCard({required this.data, required this.onTap});
 
   @override
-  State<_FavCard> createState() => _FavCardState();
+  ConsumerState<_FavCard> createState() => _FavCardState();
 }
 
-class _FavCardState extends State<_FavCard> {
+class _FavCardState extends ConsumerState<_FavCard> {
   bool _hover = false;
 
   @override
@@ -88,7 +89,12 @@ class _FavCardState extends State<_FavCard> {
     final imageUrl = restaurant['image_url'] as String?;
     final deliveryFee = (restaurant['delivery_fee'] as num?)?.toDouble() ?? 0;
     final deliveryTime = restaurant['estimated_delivery_time'] as int? ?? 30;
-    final isOpen = restaurant['is_open'] as bool? ?? false;
+    // Platform-wide "closed today" (admin App Closure) overrides store hours.
+    final appClosedToday = ref.watch(appClosureProvider).maybeWhen(
+          data: (c) => c['closed_today'] == true,
+          orElse: () => false,
+        );
+    final isOpen = (restaurant['is_open'] as bool? ?? false) && !appClosedToday;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,

@@ -1,12 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/pharmacy_models.dart';
+import '../models/shift_models.dart';
 import '../services/pharmacy_service.dart';
 
 final pharmacyServiceProvider = Provider<PharmacyService>((_) => pharmacyService);
 
-/// Live (approved + active) pharmacies for discovery/selection.
-final livePharmaciesProvider = FutureProvider.autoDispose<List<Pharmacy>>((ref) {
-  return ref.watch(pharmacyServiceProvider).livePharmacies();
+/// Live (approved + active) pharmacies for discovery/selection. Realtime so the
+/// customer sees prescription availability (accepting_orders, driven by the
+/// pharmacist's shift) update without a reload.
+final livePharmaciesProvider = StreamProvider.autoDispose<List<Pharmacy>>((ref) {
+  return ref.watch(pharmacyServiceProvider).livePharmaciesStream();
 });
 
 /// The signed-in customer's patient profiles (self + authorized dependents).
@@ -26,6 +29,12 @@ final myPharmacyOrdersProvider =
   return ref.watch(pharmacyServiceProvider).myOrders();
 });
 
+/// The customer's own return requests (incidents they reported).
+final myReturnRequestsProvider =
+    FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
+  return ref.watch(pharmacyServiceProvider).myReturnRequests();
+});
+
 /// The latest open quote for a prescription (null if none issued).
 final latestQuoteProvider =
     FutureProvider.autoDispose.family<Quote?, String>((ref, prescriptionId) {
@@ -38,11 +47,12 @@ final myPharmaciesProvider = FutureProvider.autoDispose<List<Pharmacy>>((ref) {
   return ref.watch(pharmacyServiceProvider).myPharmacies();
 });
 
-/// True when the signed-in user owns/staffs at least one pharmacy — gates the
-/// "Pharmacy Dashboard" entry point in the customer account menu.
+/// True ONLY for a pharmacist (or pharmacy owner/manager) — gates the
+/// "Pharmacy Dashboard" entry point and route. Plain customers and junior
+/// pharmacy staff (cashier/assistant/fulfilment) never reach the clinical
+/// console. Enforced again server-side by the pharmacy RPCs.
 final managesPharmacyProvider = FutureProvider.autoDispose<bool>((ref) async {
-  final list = await ref.watch(myPharmaciesProvider.future);
-  return list.isNotEmpty;
+  return ref.watch(pharmacyServiceProvider).isPharmacist();
 });
 
 /// Review queue for a pharmacy.
@@ -69,6 +79,12 @@ final unassignedDeliveriesProvider = FutureProvider.autoDispose
   return ref.watch(pharmacyServiceProvider).unassignedDeliveries(pharmacyId);
 });
 
+/// Completed (delivered) orders today, for the pharmacy's end-of-day view.
+final completedTodayProvider = FutureProvider.autoDispose
+    .family<List<PharmacyOrder>, String>((ref, pharmacyId) {
+  return ref.watch(pharmacyServiceProvider).completedToday(pharmacyId);
+});
+
 // ── Driver side ───────────────────────────────────────────────────────────────
 /// The signed-in driver's assigned pharmacy deliveries.
 final driverDeliveriesProvider =
@@ -86,6 +102,16 @@ final refillablePrescriptionsProvider =
 final otcProductsProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   return ref.watch(pharmacyServiceProvider).otcProducts();
+});
+
+/// Active OTC products for one pharmacy (filtered from the live catalogue), for
+/// the single-pharmacy storefront / home preview.
+final pharmacyOtcProductsProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, pharmacyId) async {
+  final all = await ref.watch(otcProductsProvider.future);
+  return all
+      .where((p) => p['pharmacy_id'].toString() == pharmacyId)
+      .toList();
 });
 
 /// Delivery + service fee (cents) for OTC orders, from pharmacy_settings.
@@ -106,6 +132,12 @@ final failedReturnsProvider = FutureProvider.autoDispose
   return ref.watch(pharmacyServiceProvider).failedReturns(pharmacyId);
 });
 
+/// Paid orders feeding the Payouts tab.
+final payoutOrdersProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, pharmacyId) {
+  return ref.watch(pharmacyServiceProvider).paidOrdersForPayout(pharmacyId);
+});
+
 /// Active insurance/benefit providers for the capture picker.
 final insuranceProvidersProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
@@ -116,6 +148,19 @@ final insuranceProvidersProvider =
 final myInsuranceProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) {
   return ref.watch(pharmacyServiceProvider).myInsurance();
+});
+
+// ── Shift control ─────────────────────────────────────────────────────────────
+/// The signed-in pharmacist's current open shift (null if none). Used to gate
+/// the console UI and restore state after an app restart.
+final activeShiftProvider = FutureProvider.autoDispose<ActiveShift?>((ref) {
+  return ref.watch(pharmacyServiceProvider).activeShift();
+});
+
+/// Open shifts at a pharmacy (manager/owner view).
+final pharmacyShiftsProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String>((ref, pharmacyId) {
+  return ref.watch(pharmacyServiceProvider).pharmacyShifts(pharmacyId);
 });
 
 // ── Admin side ────────────────────────────────────────────────────────────────
@@ -137,4 +182,36 @@ final adminPendingCredentialsProvider =
 final pharmacyFlagsProvider =
     FutureProvider.autoDispose<Map<String, bool>>((ref) {
   return ref.watch(pharmacyServiceProvider).pharmacyFlags();
+});
+
+// Admin operational oversight. `.family` arg is the status filter (null = all).
+final adminOrdersProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String?>((ref, status) {
+  return ref.watch(pharmacyServiceProvider).adminOrders(status: status);
+});
+
+final adminOrderDetailProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, String>((ref, orderId) {
+  return ref.watch(pharmacyServiceProvider).adminOrderDetail(orderId);
+});
+
+final adminPrescriptionsProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String?>((ref, status) {
+  return ref.watch(pharmacyServiceProvider).adminPrescriptions(status: status);
+});
+
+final adminReturnsProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String?>((ref, status) {
+  return ref.watch(pharmacyServiceProvider).adminReturns(status: status);
+});
+
+final adminOtcProductsProvider = FutureProvider.autoDispose
+    .family<List<Map<String, dynamic>>, String?>((ref, query) {
+  return ref.watch(pharmacyServiceProvider).adminOtcProducts(query: query);
+});
+
+/// The customer's delivery code for an order, to present to the driver.
+final customerDeliveryCodeProvider = FutureProvider.autoDispose
+    .family<Map<String, dynamic>, String>((ref, orderId) {
+  return ref.watch(pharmacyServiceProvider).customerDeliveryCode(orderId);
 });

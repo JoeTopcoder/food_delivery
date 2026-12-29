@@ -909,7 +909,7 @@ class NotificationService {
         AppLogger.info('New ride request notification: $title');
         onNewRideReceived?.call();
         if (navigate) {
-          navigatorKey?.currentState?.pushNamed('/rides/driver/mode');
+          navigatorKey?.currentState?.pushNamed('/rides/driver/bidding');
         }
         break;
       case 'delivery_update':

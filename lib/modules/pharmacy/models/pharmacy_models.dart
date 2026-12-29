@@ -13,6 +13,7 @@ class Pharmacy {
   final bool supportsNhf;
   final int responseTargetMins;
   final bool acceptingOrders;
+  final bool shiftEnforcementEnabled;
 
   const Pharmacy({
     required this.id,
@@ -25,6 +26,7 @@ class Pharmacy {
     this.supportsNhf = false,
     this.responseTargetMins = 60,
     this.acceptingOrders = false,
+    this.shiftEnforcementEnabled = false,
   });
 
   factory Pharmacy.fromJson(Map<String, dynamic> j) => Pharmacy(
@@ -38,6 +40,7 @@ class Pharmacy {
         supportsNhf: j['supports_nhf'] == true,
         responseTargetMins: (j['response_target_mins'] as num?)?.toInt() ?? 60,
         acceptingOrders: j['accepting_orders'] == true,
+        shiftEnforcementEnabled: j['shift_enforcement_enabled'] == true,
       );
 }
 
@@ -92,6 +95,7 @@ class Prescription {
   final String referenceNo;
   final String status;
   final String? pharmacyName;
+  final String? patientName;
   final DateTime? submittedAt;
 
   const Prescription({
@@ -99,6 +103,7 @@ class Prescription {
     required this.referenceNo,
     required this.status,
     this.pharmacyName,
+    this.patientName,
     this.submittedAt,
   });
 
@@ -109,6 +114,7 @@ class Prescription {
         pharmacyName: (j['pharmacies'] is Map)
             ? (j['pharmacies']['business_name']?.toString())
             : j['pharmacy_name']?.toString(),
+        patientName: j['patient_name']?.toString(),
         submittedAt: j['submitted_at'] != null
             ? DateTime.tryParse(j['submitted_at'].toString())
             : null,
@@ -243,6 +249,9 @@ class PharmacyDelivery {
   final bool leaveUnattendedAllowed;
   final int payoutCents;
 
+  /// The pickup code the driver shows to the pharmacy at collection.
+  final String? pickupPin;
+
   const PharmacyDelivery({
     required this.id,
     required this.orderReference,
@@ -258,6 +267,7 @@ class PharmacyDelivery {
     this.handlingFlags = const [],
     this.leaveUnattendedAllowed = false,
     this.payoutCents = 0,
+    this.pickupPin,
   });
 
   factory PharmacyDelivery.fromJson(Map<String, dynamic> j) => PharmacyDelivery(
@@ -275,6 +285,7 @@ class PharmacyDelivery {
         handlingFlags: (j['handling_flags'] as List?)?.cast<String>() ?? const [],
         leaveUnattendedAllowed: j['leave_unattended_allowed'] == true,
         payoutCents: (j['payout_cents'] as num?)?.toInt() ?? 0,
+        pickupPin: j['pickup_pin']?.toString(),
       );
 
   /// Next action for the driver given current status.
@@ -304,6 +315,7 @@ class PharmacyOrder {
   final String paymentStatus;
   final int totalCents;
   final DateTime? placedAt;
+  final DateTime? deliveredAt;
 
   const PharmacyOrder({
     required this.id,
@@ -312,6 +324,7 @@ class PharmacyOrder {
     required this.paymentStatus,
     required this.totalCents,
     this.placedAt,
+    this.deliveredAt,
   });
 
   factory PharmacyOrder.fromJson(Map<String, dynamic> j) => PharmacyOrder(
@@ -322,6 +335,9 @@ class PharmacyOrder {
         totalCents: (j['total_cents'] as num?)?.toInt() ?? 0,
         placedAt: j['placed_at'] != null
             ? DateTime.tryParse(j['placed_at'].toString())
+            : null,
+        deliveredAt: j['delivered_at'] != null
+            ? DateTime.tryParse(j['delivered_at'].toString())
             : null,
       );
 

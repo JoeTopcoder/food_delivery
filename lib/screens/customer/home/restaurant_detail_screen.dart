@@ -11,6 +11,7 @@ import '../../../providers/auth_user/auth_provider.dart';
 import '../../../providers/catalog/recommendation_provider.dart';
 import '../../../providers/platform/feature_providers.dart';
 import '../../../utils/app_theme.dart';
+import '../../../widgets/common/smart_home_widgets.dart' show appClosureProvider;
 import '../../../widgets/menu/menu_item_card.dart';
 import '../../../widgets/menu/menu_item_actions.dart';
 import '../../../config/app_constants.dart';
@@ -390,6 +391,14 @@ class _RestaurantDetailScreenState
     final menuItemsAsync = ref.watch(
       restaurantMenuProvider(widget.restaurant.id),
     );
+    // A platform-wide "closed today" (admin App Closure) overrides the store's
+    // own hours: when HotBite is closed for the day, treat this store as closed
+    // everywhere in this screen (badge, banner, add-to-cart gate).
+    final appClosedToday = ref.watch(appClosureProvider).maybeWhen(
+          data: (c) => c['closed_today'] == true,
+          orElse: () => false,
+        );
+    final isOpen = widget.restaurant.isCurrentlyOpen && !appClosedToday;
     // Admin word filter is enforced server-side now: the menus RLS policy hides
     // filtered items from customers (and honours per-item filter_exempt), so we
     // do NOT re-filter here — doing so would wrongly hide exempted items (e.g. a
@@ -777,7 +786,7 @@ class _RestaurantDetailScreenState
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: widget.restaurant.isCurrentlyOpen
+                              color: isOpen
                                   ? AppTheme.successColor.withValues(alpha: 0.1)
                                   : AppTheme.accentColor.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(6),
@@ -786,23 +795,23 @@ class _RestaurantDetailScreenState
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  widget.restaurant.isCurrentlyOpen
+                                  isOpen
                                       ? Icons.check_circle_rounded
                                       : Icons.cancel_rounded,
                                   size: 14,
-                                  color: widget.restaurant.isCurrentlyOpen
+                                  color: isOpen
                                       ? AppTheme.successColor
                                       : AppTheme.accentColor,
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  widget.restaurant.isCurrentlyOpen
+                                  isOpen
                                       ? 'Open Now'
                                       : 'Closed',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
-                                    color: widget.restaurant.isCurrentlyOpen
+                                    color: isOpen
                                         ? AppTheme.successColor
                                         : AppTheme.accentColor,
                                   ),
@@ -1003,7 +1012,7 @@ class _RestaurantDetailScreenState
                   ),
                 ),
                 // Closed banner — shown at top so it's immediately visible
-                if (!widget.restaurant.isCurrentlyOpen)
+                if (!isOpen)
                   Container(
                     margin: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                     padding: const EdgeInsets.symmetric(
@@ -1323,7 +1332,7 @@ class _RestaurantDetailScreenState
                             Expanded(
                               child: ElevatedButton.icon(
                                 onPressed: () {
-                                  if (!widget.restaurant.isCurrentlyOpen) {
+                                  if (!isOpen) {
                                     Navigator.pushNamed(
                                       context,
                                       '/cart',
@@ -1337,13 +1346,13 @@ class _RestaurantDetailScreenState
                                   }
                                 },
                                 icon: Icon(
-                                  widget.restaurant.isCurrentlyOpen
+                                  isOpen
                                       ? Icons.shopping_cart_rounded
                                       : Icons.schedule_rounded,
                                   size: 20,
                                 ),
                                 label: Text(
-                                  widget.restaurant.isCurrentlyOpen
+                                  isOpen
                                       ? 'View Cart'
                                       : 'Schedule Order',
                                   style: const TextStyle(
@@ -1353,7 +1362,7 @@ class _RestaurantDetailScreenState
                                 ),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor:
-                                      widget.restaurant.isCurrentlyOpen
+                                      isOpen
                                       ? AppTheme.primaryColor
                                       : AppTheme.accentColor,
                                   foregroundColor: Colors.white,

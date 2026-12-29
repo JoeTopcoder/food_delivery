@@ -7,10 +7,10 @@ import '../../providers/pharmacy_providers.dart';
 
 const _green = Color(0xFF0E9F6E);
 
-/// Driver view of pharmacy deliveries. Minimal, PIN-less data (never
-/// prescriptions, medication names, diagnoses or clinical notes). The driver
-/// enters the pickup PIN (handed over at the pharmacy) and the delivery PIN
-/// (given by the recipient); both are verified server-side.
+/// Driver view of pharmacy deliveries. Minimal data (never prescriptions,
+/// medication names, diagnoses or clinical notes). At pickup the driver SHOWS
+/// the pickup code and the pharmacy confirms it; at the door the recipient shows
+/// the delivery PIN and the driver enters it. Both are verified server-side.
 class PharmacyDriverScreen extends ConsumerWidget {
   const PharmacyDriverScreen({super.key});
 
@@ -193,7 +193,7 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
             ),
           const SizedBox(height: 12),
           if (d.awaitingPickup)
-            _actionButton('Confirm pickup (PIN)', () => _enterPin(pickup: true))
+            _pickupCodeBox(d.pickupPin)
           else if (d.awaitingHandover)
             _actionButton('Confirm delivery (PIN)', () => _enterPin(pickup: false)),
           if (d.awaitingPickup || d.awaitingHandover)
@@ -211,6 +211,31 @@ class _DeliveryCardState extends ConsumerState<_DeliveryCard> {
       ),
     );
   }
+
+  Widget _pickupCodeBox(String? pin) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+        decoration: BoxDecoration(
+          color: _green.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _green.withValues(alpha: 0.4)),
+        ),
+        child: Column(children: [
+          const Text('Show this pickup code to the pharmacy',
+              style: TextStyle(fontSize: 12.5, color: _green)),
+          const SizedBox(height: 6),
+          Text(pin ?? '••••••',
+              style: const TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 6,
+                  color: _green)),
+          const SizedBox(height: 4),
+          const Text('The pharmacy confirms it, then releases your order.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.5, color: Colors.black54)),
+        ]),
+      );
 
   Widget _actionButton(String label, VoidCallback onTap) => SizedBox(
         width: double.infinity,

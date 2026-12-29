@@ -5,6 +5,7 @@ import '../../../../utils/app_feedback_widgets.dart';
 import '../../../../utils/friendly_error.dart';
 import '../../providers/pharmacy_providers.dart';
 import '../customer/pharmacy_orders_screen.dart' show pharmacyMoney;
+import '../../../../screens/restaurant/orders/barcode_scan_screen.dart';
 
 const _green = Color(0xFF0E9F6E);
 const _lowStockThreshold = 5;
@@ -296,6 +297,7 @@ class _ProductEditorState extends ConsumerState<_ProductEditor> {
   late final TextEditingController _category;
   late final TextEditingController _stock;
   late final TextEditingController _image;
+  late final TextEditingController _barcode;
   bool _ageRestricted = false;
   bool _active = true;
   bool _busy = false;
@@ -316,16 +318,31 @@ class _ProductEditorState extends ConsumerState<_ProductEditor> {
     _category = TextEditingController(text: p?['category']?.toString() ?? '');
     _stock = TextEditingController(text: (p?['stock_qty'] ?? 0).toString());
     _image = TextEditingController(text: p?['image_url']?.toString() ?? '');
+    _barcode = TextEditingController(text: p?['barcode']?.toString() ?? '');
     _ageRestricted = p?['age_restricted'] == true;
     _active = p == null ? true : p['is_active'] == true;
   }
 
   @override
   void dispose() {
-    for (final c in [_name, _price, _desc, _category, _stock, _image]) {
+    for (final c in [_name, _price, _desc, _category, _stock, _image, _barcode]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _scanBarcode() async {
+    final code = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const BarcodeScanScreen(
+            title: 'Scan product barcode',
+            subtitle: 'Point at the barcode on the pack'),
+      ),
+    );
+    if (code != null && code.trim().isNotEmpty && mounted) {
+      setState(() => _barcode.text = code.trim());
+    }
   }
 
   int _toCents(String v) =>
@@ -349,6 +366,7 @@ class _ProductEditorState extends ConsumerState<_ProductEditor> {
           ageRestricted: _ageRestricted,
           isActive: _active,
           imageUrl: _image.text,
+          barcode: _barcode.text,
         );
       } else {
         await svc.createProduct(
@@ -360,6 +378,7 @@ class _ProductEditorState extends ConsumerState<_ProductEditor> {
           stockQty: qty,
           ageRestricted: _ageRestricted,
           imageUrl: _image.text,
+          barcode: _barcode.text,
           isActive: _active,
         );
       }
@@ -503,6 +522,19 @@ class _ProductEditorState extends ConsumerState<_ProductEditor> {
                   decoration: const InputDecoration(
                       labelText: 'Image URL (optional)',
                       border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _barcode,
+                  decoration: InputDecoration(
+                    labelText: 'Barcode (optional)',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.qr_code_scanner_rounded),
+                      tooltip: 'Scan barcode',
+                      onPressed: _scanBarcode,
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 4),
                 SwitchListTile(

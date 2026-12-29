@@ -1,18 +1,18 @@
 import 'package:confetti/confetti.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../../config/app_constants.dart';
 import '../../../../providers/auth_user/address_provider.dart';
-import '../../../../providers/auth_user/auth_provider.dart';
 import '../../../../providers/money/payment_provider.dart';
-import '../../../../providers/money/wallet_provider.dart';
-import '../../../../models/user/address_model.dart';
 import '../../../../utils/app_theme.dart';
-import '../../../../utils/app_feedback_widgets.dart';
-import '../../../../utils/friendly_error.dart';
 import '../../models/pharmacy_models.dart';
 import '../../providers/pharmacy_providers.dart';
+import '../../providers/otc_cart_provider.dart';
+import '../../providers/selected_pharmacy_provider.dart';
+import 'pharmacy_ui.dart';
+import 'pharmacy_select_screen.dart';
 import 'pharmacy_orders_screen.dart' show pharmacyMoney, PharmacyOrdersScreen;
+import '../../../../screens/customer/ordering/cart_screen.dart';
+import '../../../../screens/customer/ordering/checkout_screen.dart';
 
 const _green = Color(0xFF0E9F6E);
 
@@ -20,787 +20,589 @@ const _green = Color(0xFF0E9F6E);
 /// purchase (classification otc / general_retail / pharmacist_supervised — never
 /// prescription-only). A simple single-pharmacy cart → OTC order → pay.
 class PharmacyOtcScreen extends ConsumerStatefulWidget {
-  const PharmacyOtcScreen({super.key, this.title = 'Over-the-Counter'});
-  final String title;
+  const PharmacyOtcScreen({
+    super.key,
+    this.pharmacy,
+    this.initialCategory,
+    this.focusSearch = false,
+  });
+
+  /// The pharmacy whose shelf is shown. When null, the globally-selected
+  /// pharmacy is used.
+  final Pharmacy? pharmacy;
+
+  /// Optional category to pre-select (from a category tile on the home grid).
+  final String? initialCategory;
+
+  /// When true the search field is shown auto-focused on open.
+  final bool focusSearch;
+
   @override
   ConsumerState<PharmacyOtcScreen> createState() => _PharmacyOtcScreenState();
 }
 
 class _PharmacyOtcScreenState extends ConsumerState<PharmacyOtcScreen> {
-  // productId -> {product, qty}; constrained to one pharmacy per order.
-  final Map<String, Map<String, dynamic>> _cart = {};
-  String? _cartPharmacyId;
+  final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+  String _query = '';
+  late String _category;
+  bool _searchOpen = false;
 
-  int get _totalCents => _cart.values.fold(
-      0, (s, e) => s + ((e['product']['price_cents'] as num).toInt() * (e['qty'] as int)));
+  static const _categories = <String>[
+    'All',
+    'Pain and fever',
+    'Cold and flu',
+    'First aid',
+    'Mother and baby',
+  ];
 
-  void _add(Map<String, dynamic> product) {
-    final pid = product['pharmacy_id'].toString();
-    if (_cartPharmacyId != null && _cartPharmacyId != pid) {
-      AppSnackbar.info(context,
-          'Your cart has items from another pharmacy. Clear it to switch.');
-      return;
-    }
-    setState(() {
-      _cartPharmacyId = pid;
-      final id = product['id'].toString();
-      final existing = _cart[id];
-      _cart[id] = {
-        'product': product,
-        'qty': ((existing?['qty'] as int?) ?? 0) + 1,
-      };
-    });
-  }
-
-  void _remove(String id) {
-    setState(() {
-      final e = _cart[id];
-      if (e == null) return;
-      final q = (e['qty'] as int) - 1;
-      if (q <= 0) {
-        _cart.remove(id);
-      } else {
-        _cart[id] = {'product': e['product'], 'qty': q};
-      }
-      if (_cart.isEmpty) _cartPharmacyId = null;
-    });
-  }
-
-  Future<void> _checkout() async {
-    // Food-style checkout screen (delivery address, payment, summary, Pay Now).
-    final items = _cart.values
-        .map((e) => {
-              'product': e['product'] as Map<String, dynamic>,
-              'qty': e['qty'] as int,
-            })
-        .toList();
-    final paid = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => OtcCheckoutScreen(
-          pharmacyId: _cartPharmacyId!,
-          items: items,
-        ),
-      ),
-    );
-    if (paid == true && mounted) {
-      setState(() {
-        _cart.clear();
-        _cartPharmacyId = null;
+  @override
+  void initState() {
+    super.initState();
+    _category = widget.initialCategory ?? 'All';
+    if (widget.focusSearch) {
+      _searchOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _searchFocus.requestFocus();
       });
     }
   }
 
   @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add(Map<String, dynamic> product, String pharmacyName) =>
+      addOtcProduct(context, ref, product, pharmacyName);
+
+  void _remove(String id) => ref.read(otcCartProvider.notifier).decrement(id);
+
+  @override
   Widget build(BuildContext context) {
-    final async = ref.watch(otcProductsProvider);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-        backgroundColor: _green,
-        foregroundColor: Colors.white,
-      ),
-      body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Could not load: $e')),
-        data: (all) {
-          // When opened from a category tile, show only that category.
-          const categories = {
-            'Pain and fever', 'Cold and flu', 'First aid', 'Mother and baby',
-          };
-          final products = categories.contains(widget.title)
-              ? all
-                  .where((p) =>
-                      (p['category'] ?? '').toString().toLowerCase() ==
-                      widget.title.toLowerCase())
-                  .toList()
-              : all;
-          if (products.isEmpty) {
-            return const Center(
+    final pharmacy = widget.pharmacy ?? ref.watch(selectedPharmacyProvider);
+    final cart = ref.watch(otcCartProvider);
+    final cartCount = cart.fold<int>(0, (s, e) => s + e.qty);
+    final color =
+        pharmacy == null ? Pharm.green : Pharm.awningFor(pharmacy.id);
+
+    if (pharmacy == null) {
+      return const PharmScaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final async = ref.watch(pharmacyOtcProductsProvider(pharmacy.id));
+
+    return PharmScaffold(
+      body: Column(
+        children: [
+          // Awning header band with back + cart.
+          Stack(
+            children: [
+              PharmAwningBand(color: color, height: 150),
+              SafeArea(
+                bottom: false,
                 child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('No products available yet.'),
-            ));
-          }
-          return GridView.builder(
-            padding: const EdgeInsets.all(16),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 12,
-              childAspectRatio: 0.72,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const PharmBackButton(),
+                      _CartButton(
+                        count: cartCount,
+                        onTap: cart.isEmpty
+                            ? null
+                            : () => openOtcCart(context, ref,
+                                storeName: pharmacy.businessName),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Pharmacy name + address + eta, with a Change control.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(pharmacy.businessName, style: Pharm.h2),
+                      const SizedBox(height: 2),
+                      Text(pharmacy.address ?? 'Licensed partner pharmacy',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Pharm.sub),
+                      const SizedBox(height: 2),
+                      Text(Pharm.etaRange(pharmacy.responseTargetMins),
+                          style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w800,
+                              color: Pharm.green)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                _ChangeButton(onTap: () => _changePharmacy(context)),
+              ],
             ),
-            itemCount: products.length,
-            itemBuilder: (_, i) {
-              final p = products[i];
-              final id = p['id'].toString();
-              final qty = (_cart[id]?['qty'] as int?) ?? 0;
-              return _ProductCard(
-                product: p,
-                qty: qty,
-                onAdd: () => _add(p),
-                onRemove: () => _remove(id),
-              );
-            },
-          );
-        },
+          ),
+          const SizedBox(height: 14),
+          if (_searchOpen)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: TextField(
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                textInputAction: TextInputAction.search,
+                style: Pharm.body,
+                onChanged: (v) =>
+                    setState(() => _query = v.trim().toLowerCase()),
+                decoration: InputDecoration(
+                  hintText: 'Search ${pharmacy.businessName}',
+                  hintStyle: Pharm.sub,
+                  prefixIcon: const Icon(Icons.search_rounded, color: Pharm.muted),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.close_rounded, color: Pharm.muted),
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() {
+                        _query = '';
+                        _searchOpen = false;
+                      });
+                    },
+                  ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: Pharm.card,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Pharm.field),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: const BorderSide(color: Pharm.field),
+                  ),
+                ),
+              ),
+            ),
+          // Category chips.
+          SizedBox(
+            height: 46,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: _categories.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (_, i) => PharmPill(
+                label: _categories[i],
+                selected: _category == _categories[i],
+                onTap: () => setState(() => _category = _categories[i]),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Expanded(
+            child: async.when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) =>
+                  Center(child: Text('Could not load: $e', style: Pharm.sub)),
+              data: (all) {
+                var products = _category == 'All'
+                    ? all
+                    : all
+                        .where((p) =>
+                            (p['category'] ?? '').toString().toLowerCase() ==
+                            _category.toLowerCase())
+                        .toList();
+                if (_query.isNotEmpty) {
+                  products = products.where((p) {
+                    final hay = [p['name'], p['category'], p['description']]
+                        .map((e) => (e ?? '').toString().toLowerCase())
+                        .join(' ');
+                    return hay.contains(_query);
+                  }).toList();
+                }
+                if (products.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        _query.isEmpty
+                            ? 'No products in this category yet.'
+                            : 'No products match “${_searchCtrl.text.trim()}”.',
+                        textAlign: TextAlign.center,
+                        style: Pharm.sub,
+                      ),
+                    ),
+                  );
+                }
+                return GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 14,
+                    crossAxisSpacing: 14,
+                    childAspectRatio: 0.74,
+                  ),
+                  itemCount: products.length,
+                  itemBuilder: (_, i) {
+                    final p = products[i];
+                    final id = p['id'].toString();
+                    final qty = ref.watch(otcCartProvider
+                        .select((c) => c.fold<int>(
+                            0, (s, e) => e.id == id ? s + e.qty : s)));
+                    return PharmOtcProductCard(
+                      product: p,
+                      qty: qty,
+                      onAdd: () => _add(p, pharmacy.businessName),
+                      onRemove: () => _remove(id),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
       ),
-      bottomNavigationBar: _cart.isEmpty
+      bottomBar: cart.isEmpty
           ? null
           : SafeArea(
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: ElevatedButton(
-                  onPressed: _checkout,
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: _green,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14)),
-                  child: Text(
-                      'Checkout · ${pharmacyMoney(_totalCents)} (+ fees)'),
+                child: PharmPrimaryButton(
+                  label:
+                      'View basket · ${pharmacyMoney(ref.read(otcCartProvider.notifier).totalCents)} (+ fees)',
+                  onPressed: () => openOtcCart(context, ref,
+                      storeName: pharmacy.businessName),
                 ),
               ),
             ),
     );
   }
+
+  Future<void> _changePharmacy(BuildContext context) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const PharmacySelectScreen()),
+    );
+    if (mounted) setState(() {});
+  }
 }
 
-class _ProductCard extends StatelessWidget {
-  const _ProductCard({
-    required this.product,
-    required this.qty,
-    required this.onAdd,
-    required this.onRemove,
-  });
-  final Map<String, dynamic> product;
-  final int qty;
-  final VoidCallback onAdd;
-  final VoidCallback onRemove;
-
+/// White circular cart button with a red count badge, for the awning header.
+class _CartButton extends StatelessWidget {
+  const _CartButton({required this.count, required this.onTap});
+  final int count;
+  final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final price = (product['price_cents'] as num?)?.toInt() ?? 0;
-    final img = product['image_url']?.toString();
-    final pharmacy = (product['pharmacies'] is Map)
-        ? product['pharmacies']['business_name']?.toString()
-        : null;
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(14)),
-              child: img != null && img.isNotEmpty
-                  ? Image.network(img,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _ph(scheme))
-                  : _ph(scheme),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text((product['name'] ?? '').toString(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 13.5)),
-                if (pharmacy != null)
-                  Text(pharmacy,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
-                const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(pharmacyMoney(price),
-                        style: const TextStyle(fontWeight: FontWeight.w800)),
-                    if (qty == 0)
-                      InkWell(
-                        onTap: onAdd,
-                        child: const CircleAvatar(
-                            radius: 14,
-                            backgroundColor: _green,
-                            child: Icon(Icons.add_rounded,
-                                size: 18, color: Colors.white)),
-                      )
-                    else
-                      Row(children: [
-                        InkWell(
-                            onTap: onRemove,
-                            child: const Icon(Icons.remove_circle_outline_rounded,
-                                color: _green)),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: Text('$qty',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w800)),
-                        ),
-                        InkWell(
-                            onTap: onAdd,
-                            child: const Icon(Icons.add_circle_rounded,
-                                color: _green)),
-                      ]),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _ph(ColorScheme scheme) => Container(
-        color: scheme.surfaceContainerHighest,
-        child: Icon(Icons.medication_rounded,
-            size: 36, color: scheme.onSurfaceVariant),
-      );
-}
-
-/// OTC checkout — mirrors the food/prescription checkout look (delivery address,
-/// delivery time, payment method, order summary, terms, "Pay Now" bar) and is a
-/// true Pay Now: places the OTC order then settles it (sandbox) in one tap.
-class OtcCheckoutScreen extends ConsumerStatefulWidget {
-  const OtcCheckoutScreen({
-    super.key,
-    required this.pharmacyId,
-    required this.items, // [{product: {...}, qty: int}]
-  });
-  final String pharmacyId;
-  final List<Map<String, dynamic>> items;
-
-  @override
-  ConsumerState<OtcCheckoutScreen> createState() => _OtcCheckoutScreenState();
-}
-
-class _OtcCheckoutScreenState extends ConsumerState<OtcCheckoutScreen> {
-  bool _busy = false;
-  int _method = 1; // 0 card, 1 wallet
-  bool _agree = false;
-  bool _addressConfirmed = false;
-  bool _scheduled = false;
-  final _notesCtrl = TextEditingController();
-
-  int get _subtotalCents => widget.items.fold(
-      0,
-      (s, e) =>
-          s +
-          ((e['product']['price_cents'] as num).toInt() * (e['qty'] as int)));
-
-  @override
-  void dispose() {
-    _notesCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _payNow(int total) async {
-    final selected = ref.read(selectedAddressProvider);
-    final address = selected?.address.trim() ?? '';
-    if (address.isEmpty) {
-      AppSnackbar.info(context, 'Add a delivery address in your account first.');
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      final svc = ref.read(pharmacyServiceProvider);
-      final payload = widget.items
-          .map((e) => {
-                'product_id': e['product']['id'].toString(),
-                'qty': e['qty'] as int,
-              })
-          .toList();
-      // 1) Create the pharmacy order (pending payment).
-      final order = await svc.placeOtcOrder(
-        pharmacyId: widget.pharmacyId,
-        items: payload,
-        deliveryAddress: address,
-      );
-
-      // 2) Collect payment. Card → live Stripe Payment Sheet; Wallet → in-app.
-      if (_method == 0) {
-        final user = ref.read(currentUserProvider);
-        final intentId = await ref.read(paymentServiceProvider).presentPharmacyStripeSheet(
-              pharmacyOrderId: order.id,
-              amount: total / 100.0,
-              customerEmail: user?.email,
-              customerName: user?.name,
-            );
-        if (intentId == null) {
-          // User cancelled the card sheet — order stays unpaid on the Orders tab.
-          ref.invalidate(myPharmacyOrdersProvider);
-          if (mounted) {
-            AppSnackbar.info(context,
-                'Payment cancelled. Your order is saved — pay it on the Orders tab.');
-            Navigator.pop(context, true);
-          }
-          return;
-        }
-      }
-
-      // 3) Mark the pharmacy order paid so the pharmacy can start packing.
-      await svc.paySandbox(order.id);
-      ref.invalidate(myPharmacyOrdersProvider);
-      if (!mounted) return;
-
-      // 4) Celebrate + show the order.
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => OtcOrderSuccessScreen(order: order, totalCents: total),
-        ),
-      );
-      if (mounted) Navigator.pop(context, true); // back to OTC, clear cart
-    } catch (e) {
-      if (mounted) AppSnackbar.error(context, friendlyError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final feesAsync = ref.watch(otcFeesProvider);
-    return Scaffold(
-      appBar: AppBar(
-        elevation: 0,
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        foregroundColor: Theme.of(context).colorScheme.onSurface,
-        title: Text('Checkout',
-            style: TextStyle(
-                fontWeight: FontWeight.w800,
-                color: Theme.of(context).colorScheme.onSurface)),
-        centerTitle: true,
-      ),
-      body: SafeArea(
-        child: feesAsync.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Text('Could not load: $e')),
-          data: (fees) {
-            final total =
-                _subtotalCents + fees.deliveryCents + fees.serviceFeeCents;
-            final canPay = !_busy && _agree && _addressConfirmed;
-            return Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                    children: [
-                      _addressSection(),
-                      const SizedBox(height: 12),
-                      _deliveryTimeSection(),
-                      const SizedBox(height: 12),
-                      _paymentSection(),
-                      const SizedBox(height: 12),
-                      _summarySection(fees.deliveryCents, fees.serviceFeeCents,
-                          total),
-                      const SizedBox(height: 12),
-                      _instructionsSection(),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
-                ),
-                _agreeRow(),
-                _payBar(total, canPay),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _section(String title, IconData icon, Widget child) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: theme.colorScheme.outlineVariant, width: 0.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Icon(icon, size: 16, color: AppTheme.primaryColor),
-            const SizedBox(width: 6),
-            Text(title,
-                style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    color: theme.colorScheme.onSurface)),
-          ]),
-          const SizedBox(height: 10),
-          child,
-        ],
-      ),
-    );
-  }
-
-  Widget _addressSection() {
-    final userId = ref.watch(currentUserIdProvider);
-    final addrsAsync =
-        userId == null ? null : ref.watch(userAddressesProvider(userId));
-    final selected = ref.watch(selectedAddressProvider);
-    final addrs = addrsAsync?.valueOrNull ?? const <UserAddress>[];
-    return _section(
-      'Delivery Address',
-      Icons.location_on_rounded,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (addrs.length > 1)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final a in addrs)
-                  _AddrChip(
-                    label: a.label.isEmpty ? 'Address' : a.label,
-                    selected: selected?.id == a.id,
-                    onTap: () => ref
-                        .read(selectedAddressIdProvider.notifier)
-                        .select(a.id),
-                  ),
-              ],
-            ),
-          if (addrs.length > 1) const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                  width: 0.6),
-            ),
-            child: Row(children: [
-              const Icon(Icons.location_on_rounded,
-                  color: Colors.redAccent, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  selected?.address.trim().isNotEmpty == true
-                      ? selected!.address.trim()
-                      : 'Add a delivery address in your account',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w600, fontSize: 13.5),
-                ),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 10),
-          InkWell(
-            borderRadius: BorderRadius.circular(24),
-            onTap: selected == null
-                ? null
-                : () => setState(() => _addressConfirmed = !_addressConfirmed),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: _addressConfirmed
-                    ? const Color(0xFFD9F0E3)
-                    : const Color(0xFFF1F1F3),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(
-                  _addressConfirmed
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 18,
-                  color: _addressConfirmed
-                      ? const Color(0xFF0F8A4F)
-                      : Colors.grey,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  _addressConfirmed
-                      ? 'Address confirmed — tap to change'
-                      : 'Confirm delivery address',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: _addressConfirmed
-                          ? const Color(0xFF0B5E37)
-                          : Colors.black87),
-                ),
-              ]),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _deliveryTimeSection() {
-    return _section(
-      'Delivery Time',
-      Icons.schedule_rounded,
-      Row(children: [
-        Expanded(
-            child: _timeBox('ASAP', 'Once packed & sealed', !_scheduled,
-                () => setState(() => _scheduled = false))),
-        const SizedBox(width: 10),
-        Expanded(
-            child: _timeBox('Schedule', 'Pick a time', _scheduled,
-                () => setState(() => _scheduled = true))),
-      ]),
-    );
-  }
-
-  Widget _timeBox(String title, String sub, bool selected, VoidCallback onTap) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-              color: selected
-                  ? AppTheme.primaryColor
-                  : Theme.of(context).colorScheme.outlineVariant,
-              width: selected ? 1.4 : 0.6),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title,
-              style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: selected ? AppTheme.primaryColor : Colors.black87)),
-          const SizedBox(height: 2),
-          Text(sub, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-        ]),
-      ),
-    );
-  }
-
-  Widget _paymentSection() {
-    final walletAsync = ref.watch(walletBalanceStreamProvider);
-    final bal = walletAsync.valueOrNull?.balance ?? 0;
-    return _section(
-      'Payment Method',
-      Icons.payment_rounded,
-      Column(children: [
-        _payMethod(1, Icons.account_balance_wallet_rounded, 'Wallet',
-            'Balance: ${AppConstants.currencySymbol}${bal.toStringAsFixed(2)}'),
-        const SizedBox(height: 8),
-        _payMethod(0, Icons.credit_card_rounded, 'Credit / Debit Card',
-            'Visa, Mastercard, and more'),
-      ]),
-    );
-  }
-
-  Widget _summarySection(int deliveryCents, int serviceFeeCents, int total) {
-    return _section(
-      'Order Summary',
-      Icons.receipt_long_rounded,
-      Column(children: [
-        for (var i = 0; i < widget.items.length; i++) ...[
-          if (i > 0) const Divider(height: 20),
-          _itemRow(widget.items[i]),
-        ],
-        const Divider(height: 24),
-        _line('Subtotal', _subtotalCents),
-        _line('Delivery', deliveryCents),
-        _line('Service Fee', serviceFeeCents),
-        const Divider(height: 20),
-        _line('Total', total, bold: true),
-      ]),
-    );
-  }
-
-  Widget _instructionsSection() {
-    return _section(
-      'Special Instructions',
-      Icons.notes_rounded,
-      TextField(
-        controller: _notesCtrl,
-        maxLines: 2,
-        decoration: InputDecoration(
-          hintText: 'Leave at gate, call on arrival…',
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        ),
-      ),
-    );
-  }
-
-  Widget _agreeRow() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(children: [
-        Checkbox(
-          value: _agree,
-          onChanged: (v) => setState(() => _agree = v ?? false),
-        ),
-        const Expanded(
-          child: Text('I agree to the HotBite terms and conditions',
-              style: TextStyle(fontSize: 14)),
-        ),
-      ]),
-    );
-  }
-
-  Widget _payBar(int total, bool canPay) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-      child: SizedBox(
-        width: double.infinity,
-        height: 54,
-        child: ElevatedButton(
-          onPressed: canPay ? () => _payNow(total) : null,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primaryColor,
-            disabledBackgroundColor: const Color(0xFFD9D9DD),
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-          child: _busy
-              ? const SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2.4, color: Colors.white))
-              : Text('Pay Now — ${pharmacyMoney(total)}',
-                  style:
-                      const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-        ),
-      ),
-    );
-  }
-
-  Widget _itemRow(Map<String, dynamic> it) {
-    final p = it['product'] as Map<String, dynamic>;
-    final qty = it['qty'] as int;
-    final line = (p['price_cents'] as num).toInt() * qty;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return Material(
+      color: Colors.white,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
             children: [
-              Text((p['name'] ?? '').toString(),
-                  style:
-                      const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 2),
-              Text('Qty $qty',
-                  style: const TextStyle(fontSize: 12.5, color: Colors.grey)),
+              const Icon(Icons.shopping_bag_outlined,
+                  size: 20, color: Pharm.ink),
+              if (count > 0)
+                Positioned(
+                  right: 4,
+                  top: 4,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    constraints:
+                        const BoxConstraints(minWidth: 16, minHeight: 16),
+                    decoration: const BoxDecoration(
+                        color: Color(0xFFEF4444), shape: BoxShape.circle),
+                    child: Text('$count',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            height: 1)),
+                  ),
+                ),
             ],
           ),
         ),
-        Text(pharmacyMoney(line),
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-      ],
-    );
-  }
-
-  Widget _line(String k, int cents, {bool bold = false}) {
-    final color = bold ? Colors.black : Colors.black87;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(k,
-              style: TextStyle(
-                  fontSize: bold ? 18 : 14,
-                  fontWeight: bold ? FontWeight.w900 : FontWeight.w500,
-                  color: color)),
-          Text(pharmacyMoney(cents),
-              style: TextStyle(
-                  fontSize: bold ? 18 : 14,
-                  fontWeight: bold ? FontWeight.w900 : FontWeight.w700,
-                  color: color)),
-        ],
       ),
     );
   }
+}
 
-  Widget _payMethod(int value, IconData icon, String title, String sub) {
-    final selected = _method == value;
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: () => setState(() => _method = value),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-              color: selected
-                  ? AppTheme.primaryColor
-                  : Theme.of(context).colorScheme.outlineVariant,
-              width: selected ? 1.4 : 0.6),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: AppTheme.primaryColor, size: 22),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700)),
-                  Text(sub,
-                      style:
-                          const TextStyle(fontSize: 12.5, color: Colors.grey)),
-                ],
-              ),
-            ),
-            Icon(
-              selected
-                  ? Icons.check_circle_rounded
-                  : Icons.radio_button_unchecked_rounded,
-              color: selected ? AppTheme.primaryColor : Colors.grey,
-              size: 22,
-            ),
-          ],
+class _ChangeButton extends StatelessWidget {
+  const _ChangeButton({required this.onTap});
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Pharm.card,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Pharm.field),
+          ),
+          child: const Text('Change',
+              style: TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.w800, color: Pharm.ink)),
         ),
       ),
     );
   }
 }
 
-class _AddrChip extends StatelessWidget {
-  const _AddrChip(
-      {required this.label, required this.selected, required this.onTap});
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(20),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? AppTheme.primaryColor : const Color(0xFFEDEDF0),
-          borderRadius: BorderRadius.circular(20),
+/// Adds an OTC product to the cart, honouring the one-pharmacy-per-basket rule.
+/// If the cart already holds items from a different pharmacy, a "Start a new
+/// basket at X?" sheet asks before clearing. Shared by the storefront grid and
+/// the home preview so both behave identically.
+Future<void> addOtcProduct(BuildContext context, WidgetRef ref,
+    Map<String, dynamic> product, String pharmacyName) async {
+  final notifier = ref.read(otcCartProvider.notifier);
+  if (notifier.isDifferentPharmacy(product)) {
+    final cart = ref.read(otcCartProvider);
+    final oldName = cart.isNotEmpty && cart.first.product['pharmacies'] is Map
+        ? (cart.first.product['pharmacies']['business_name']?.toString() ??
+            'another pharmacy')
+        : 'another pharmacy';
+    final count = notifier.count;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Pharm.cream,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+              20, 24, 20, 20 + MediaQuery.of(ctx).padding.bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Start a new basket at $pharmacyName?', style: Pharm.h2),
+              const SizedBox(height: 12),
+              Text(
+                'Your basket has $count ${count == 1 ? 'item' : 'items'} '
+                'from $oldName. Starting a new one will remove them.',
+                style: Pharm.body,
+              ),
+              const SizedBox(height: 22),
+              PharmPrimaryButton(
+                label: 'Keep my ${oldName.replaceAll(' Pharmacy', '')} basket',
+                onPressed: () => Navigator.of(ctx).pop(false),
+              ),
+              const SizedBox(height: 12),
+              PharmOutlineButton(
+                label: 'Start new basket',
+                onPressed: () => Navigator.of(ctx).pop(true),
+              ),
+            ],
+          ),
         ),
-        child: Text(label,
-            style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-                color: selected ? Colors.white : Colors.black87)),
       ),
     );
+    if (ok != true) return;
+    notifier.clear();
   }
+  notifier.add(product);
+}
+
+/// Opens the persistent OTC cart → real Cart screen (adjust qty) → real Checkout
+/// screen (address + zone guard, schedule, saved-card/wallet, Pay), both shared
+/// food screens in pharmacy mode. The cart is persisted so items survive leaving
+/// the shop until checkout clears them. Reusable from any pharmacy surface.
+Future<void> openOtcCart(BuildContext context, WidgetRef ref,
+    {String storeName = 'Over-the-Counter'}) async {
+  final cart = ref.read(otcCartProvider);
+  final pharmacyId = ref.read(otcCartProvider.notifier).pharmacyId;
+  if (cart.isEmpty || pharmacyId == null) return;
+  final fees = await ref.read(otcFeesProvider.future);
+  final svc = ref.read(pharmacyServiceProvider);
+  if (!context.mounted) return;
+
+  final cartLines = cart
+      .map((e) => PharmacyCartLine(
+            productId: e.id,
+            name: e.name,
+            unitCents: e.unitCents,
+            qty: e.qty,
+            raw: e.product,
+          ))
+      .toList();
+
+  // Distance-based delivery estimate for the customer's current address, so the
+  // cart shows the same fee the checkout + order will use.
+  final addr0 = ref.read(selectedAddressProvider);
+  int deliveryCents = fees.deliveryCents;
+  try {
+    final q = await svc.otcQuote(
+      pharmacyId: pharmacyId,
+      items:
+          cartLines.map((e) => {'product_id': e.productId, 'qty': e.qty}).toList(),
+      deliveryLat: addr0?.latitude,
+      deliveryLng: addr0?.longitude,
+    );
+    deliveryCents = q.deliveryCents;
+  } catch (_) {/* keep flat fallback */}
+  if (!context.mounted) return;
+
+  final paid = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      builder: (_) => CartScreen(
+        pharmacy: PharmacyCartArgs(
+          storeName: storeName,
+          items: cartLines,
+          deliveryCents: deliveryCents,
+          onQtyChanged: (productId, qty) =>
+              ref.read(otcCartProvider.notifier).setQty(productId, qty),
+          onCheckout: (items) =>
+              _openOtcCheckout(context, ref, pharmacyId, fees, items, storeName),
+        ),
+      ),
+    ),
+  );
+  if (paid == true) {
+    ref.read(otcCartProvider.notifier).clear();
+  }
+}
+
+/// Pushes the shared checkout screen for the finalised OTC lines and returns true
+/// once the order is placed and paid. Delivery + service fees are computed
+/// server-side the same way as food (distance-based delivery + service formula).
+Future<bool> _openOtcCheckout(
+  BuildContext context,
+  WidgetRef ref,
+  String pharmacyId,
+  ({int deliveryCents, int serviceFeeCents}) fallbackFees,
+  List<PharmacyCartLine> items,
+  String storeName,
+) async {
+  final subtotalCents = items.fold<int>(0, (s, e) => s + e.lineCents);
+  final checkoutLines = items
+      .map((e) =>
+          PharmacyCheckoutLine(name: e.name, qty: e.qty, cents: e.unitCents))
+      .toList();
+  final rpcItems =
+      items.map((e) => {'product_id': e.productId, 'qty': e.qty}).toList();
+  final svc = ref.read(pharmacyServiceProvider);
+
+  // Initial fee estimate for the currently selected address (server quote).
+  final addr0 = ref.read(selectedAddressProvider);
+  int initDelivery = fallbackFees.deliveryCents;
+  int initService = fallbackFees.serviceFeeCents;
+  try {
+    final q = await svc.otcQuote(
+      pharmacyId: pharmacyId,
+      items: rpcItems,
+      deliveryLat: addr0?.latitude,
+      deliveryLng: addr0?.longitude,
+    );
+    initDelivery = q.deliveryCents;
+    initService = q.serviceFeeCents;
+  } catch (_) {/* keep fallback */}
+
+  // Saved health cards the customer can optionally apply (default unticked).
+  var insuranceOptions = <PharmacyInsuranceOption>[];
+  try {
+    final mine = await ref.read(myInsuranceProvider.future);
+    insuranceOptions = mine.map((r) {
+      final provider =
+          (r['pharmacy_insurance_providers'] as Map?)?['name']?.toString() ??
+              'Provider';
+      final member = (r['member_no'] ?? '').toString();
+      return PharmacyInsuranceOption(
+        id: r['id'].toString(),
+        label: member.isEmpty ? provider : '$provider · $member',
+      );
+    }).toList();
+  } catch (_) {/* no insurance section if it can't load */}
+  if (!context.mounted) return false;
+
+  final paid = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      builder: (_) => CheckoutScreen(
+        pharmacy: PharmacyCheckoutArgs(
+          storeName: storeName,
+          items: checkoutLines,
+          subtotalCents: subtotalCents,
+          deliveryCents: initDelivery,
+          serviceCents: initService,
+          insuranceOptions: insuranceOptions,
+          recomputeFees: (lat, lng) async {
+            final q = await svc.otcQuote(
+              pharmacyId: pharmacyId,
+              items: rpcItems,
+              deliveryLat: lat,
+              deliveryLng: lng,
+            );
+            return (
+              deliveryCents: q.deliveryCents,
+              serviceCents: q.serviceFeeCents
+            );
+          },
+          onPay: (sel) async {
+            // Place first so the server prices the order authoritatively, then
+            // charge exactly that total. A failed card leaves a 'pending' order
+            // the customer can retry from the Orders tab.
+            final order = await svc.placeOtcOrder(
+              pharmacyId: pharmacyId,
+              items: rpcItems,
+              deliveryAddress: sel.deliveryAddress ?? '',
+              deliveryLat: sel.lat,
+              deliveryLng: sel.lng,
+              scheduledFor: sel.scheduledFor,
+              insuranceId: sel.insuranceId,
+            );
+            final total = order.totalCents;
+            if (sel.paymentMethod == 'stripe') {
+              final pmId = sel.card?.stripePaymentMethodId;
+              if (pmId == null || pmId.isEmpty) return false;
+              await ref.read(paymentServiceProvider).payOrderWithSavedCardCvc(
+                    orderId: 'pharmacy_otc_${order.id}',
+                    jmdAmount: total / 100.0,
+                    paymentMethodId: pmId,
+                    type: 'pharmacy_otc',
+                  );
+            }
+            await svc.paySandbox(order.id);
+            ref.invalidate(myPharmacyOrdersProvider);
+            if (context.mounted) {
+              await Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) =>
+                    OtcOrderSuccessScreen(order: order, totalCents: total),
+              ));
+            }
+            return true;
+          },
+        ),
+      ),
+    ),
+  );
+  return paid == true;
 }
 
 /// Confetti confirmation after a paid OTC order (mirrors the food OrderSuccess).

@@ -79,8 +79,94 @@ final cashDisabledProvider = FutureProvider.autoDispose<bool>((ref) async {
   }
 });
 
+/// One line in a pharmacy checkout summary.
+class PharmacyCheckoutLine {
+  final String name;
+  final int qty;
+  final int cents;
+  const PharmacyCheckoutLine(
+      {required this.name, required this.qty, required this.cents});
+}
+
+/// What the customer chose on the shared checkout screen. Handed back to the
+/// pharmacy caller's [PharmacyCheckoutArgs.onPay], which does the actual charge
+/// + accept_pharmacy_quote / place_pharmacy_otc_order.
+class PharmacyCheckoutSelection {
+  final String paymentMethod; // 'wallet' | 'stripe'
+  final SavedCard? card;
+  final String? deliveryAddress;
+  final double? lat;
+  final double? lng;
+  final DateTime? scheduledFor;
+  final String? notes;
+  /// The saved health-card (insurance) id the customer chose to apply, or null.
+  final String? insuranceId;
+  const PharmacyCheckoutSelection({
+    required this.paymentMethod,
+    required this.card,
+    required this.deliveryAddress,
+    required this.lat,
+    required this.lng,
+    required this.scheduledFor,
+    required this.notes,
+    this.insuranceId,
+  });
+}
+
+/// One saved health card the customer may optionally apply to the order.
+class PharmacyInsuranceOption {
+  final String id;
+  final String label;
+  const PharmacyInsuranceOption({required this.id, required this.label});
+}
+
+/// Drives [CheckoutScreen] in "pharmacy mode": the exact same checkout UI
+/// (address + zone guard, schedule, saved-card/wallet, summary, terms, Pay bar)
+/// rendered for a pharmacy order instead of the food cart. The food path is
+/// untouched — this is only consulted when [CheckoutScreen.pharmacy] is set.
+class PharmacyCheckoutArgs {
+  final String storeName;
+  final List<PharmacyCheckoutLine> items;
+  final int subtotalCents;
+  final int deliveryCents;
+  final int serviceCents;
+
+  /// Does the charge + order persistence. Returns true on success (checkout
+  /// then pops and, if provided, calls [onSuccess]).
+  final Future<bool> Function(PharmacyCheckoutSelection selection) onPay;
+  final VoidCallback? onSuccess;
+
+  /// Optional: recompute the (delivery, service) fees for a delivery location —
+  /// used for OTC, where delivery is distance-based (server-authoritative quote)
+  /// and so changes with the chosen address. Null for a fixed pharmacist quote.
+  final Future<({int deliveryCents, int serviceCents})> Function(
+      double? lat, double? lng)? recomputeFees;
+
+  /// Saved health cards the customer may optionally apply. Empty = hide the
+  /// section. The chosen id (if any) comes back on [PharmacyCheckoutSelection].
+  final List<PharmacyInsuranceOption> insuranceOptions;
+
+  const PharmacyCheckoutArgs({
+    required this.storeName,
+    required this.items,
+    required this.subtotalCents,
+    required this.deliveryCents,
+    required this.serviceCents,
+    required this.onPay,
+    this.onSuccess,
+    this.recomputeFees,
+    this.insuranceOptions = const [],
+  });
+
+  int get totalCents => subtotalCents + deliveryCents + serviceCents;
+}
+
 class CheckoutScreen extends ConsumerStatefulWidget {
-  const CheckoutScreen({super.key});
+  const CheckoutScreen({super.key, this.pharmacy});
+
+  /// When non-null, the screen renders the pharmacy checkout instead of the
+  /// food cart checkout. See [PharmacyCheckoutArgs].
+  final PharmacyCheckoutArgs? pharmacy;
 
   @override
   ConsumerState<CheckoutScreen> createState() => _CheckoutScreenState();
@@ -91,6 +177,13 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
   final _promoCtrl = TextEditingController();
   // Auto-apply the customer's loyalty reward (6-order punch card) once per screen.
   bool _autoPromoTried = false;
+  // Pharmacy mode: distance-based fees recomputed for the chosen delivery coords.
+  int? _pcDelivery;
+  int? _pcService;
+  String? _pcFeeKey;
+  bool _pcFeeLoading = false;
+  // Pharmacy mode: the optional saved health card the customer ticked (null=off).
+  String? _pcInsuranceId;
   final _notesCtrl = TextEditingController();
   final _cardholderCtrl = TextEditingController();
   final _paymentEmailCtrl = TextEditingController();
@@ -448,6 +541,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.pharmacy != null) {
+      return _buildPharmacyCheckout(context, widget.pharmacy!);
+    }
     final cart = ref.watch(cartProvider);
     final subtotal = ref.watch(cartSubtotalProvider);
     // HotBite+ member saving on this cart: the difference between each line's
@@ -2161,6 +2257,588 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Pharmacy mode: the SAME checkout screen (address + zone guard, schedule,
+  // saved-card / wallet, summary, terms, Pay bar), rendered for a pharmacy order
+  // and routed to the pharmacy pipeline via [PharmacyCheckoutArgs.onPay]. Reuses
+  // this screen's own section widgets so it is visually identical to food.
+  // ──────────────────────────────────────────────────────────────────────────
+  String _pcMoney(int cents) =>
+      '${AppConstants.currencySymbol}${(cents / 100).toStringAsFixed(2)}';
+
+  Future<void> _payPharmacy(PharmacyCheckoutArgs args, {
+    required String? address,
+    required double? lat,
+    required double? lng,
+  }) async {
+    if (!_agreeToTerms) {
+      AppSnackbar.warning(context, 'Please agree to the terms to continue.');
+      return;
+    }
+    if (_selectedPayment == 'stripe') {
+      final pmId = _selectedSavedCard?.stripePaymentMethodId;
+      if (_selectedSavedCard == null || pmId == null || pmId.isEmpty) {
+        AppSnackbar.warning(context,
+            'Please choose a saved card, or pay with your wallet.');
+        return;
+      }
+    }
+    setState(() => _placingOrder = true);
+    try {
+      final ok = await args.onPay(PharmacyCheckoutSelection(
+        paymentMethod: _selectedPayment,
+        card: _selectedPayment == 'stripe' ? _selectedSavedCard : null,
+        deliveryAddress: address,
+        lat: lat,
+        lng: lng,
+        scheduledFor: _scheduledAt,
+        notes: _notesCtrl.text.trim().isNotEmpty ? _notesCtrl.text.trim() : null,
+        insuranceId: _pcInsuranceId,
+      ));
+      if (!mounted) return;
+      setState(() => _placingOrder = false);
+      if (ok) {
+        args.onSuccess?.call();
+        if (mounted) Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _placingOrder = false);
+        AppSnackbar.error(context, friendlyError(e));
+      }
+    }
+  }
+
+  Widget _buildPharmacyCheckout(
+      BuildContext context, PharmacyCheckoutArgs args) {
+    final scheme = Theme.of(context).colorScheme;
+    final currentUserId = ref.watch(currentUserIdProvider);
+    final currentUser = ref.watch(currentUserProvider);
+    final selectedAddress = ref.watch(selectedAddressProvider);
+    final addressAsync = currentUserId != null
+        ? ref.watch(userAddressesProvider(currentUserId))
+        : null;
+    final savedCardsAsync = currentUserId != null
+        ? ref.watch(savedCardsProvider(currentUserId))
+        : null;
+
+    final delLat = selectedAddress?.latitude ?? currentUser?.latitude;
+    final delLng = selectedAddress?.longitude ?? currentUser?.longitude;
+    final hasCoords = delLat != null && delLng != null;
+    final deliveryAddress = selectedAddress?.address ??
+        currentUser?.address ??
+        'No address saved';
+
+    final inZoneAsync = hasCoords
+        ? ref.watch(addressInZoneProvider('$delLat|$delLng'))
+        : null;
+    final zoneChecking = inZoneAsync?.isLoading ?? false;
+    final confirmedInZone = inZoneAsync?.valueOrNull ?? false;
+    final canDeliverHere = hasCoords && confirmedInZone;
+
+    final walletBalance =
+        ref.watch(walletBalanceStreamProvider).valueOrNull?.availableBalance ??
+            0.0;
+
+    // Distance-based fees (OTC): recompute whenever the delivery coords change.
+    if (args.recomputeFees != null && hasCoords) {
+      final key = '$delLat|$delLng';
+      if (_pcFeeKey != key && !_pcFeeLoading) {
+        _pcFeeLoading = true;
+        _pcFeeKey = key;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          try {
+            final f = await args.recomputeFees!(delLat, delLng);
+            if (mounted) {
+              setState(() {
+                _pcDelivery = f.deliveryCents;
+                _pcService = f.serviceCents;
+                _pcFeeLoading = false;
+              });
+            }
+          } catch (_) {
+            if (mounted) setState(() => _pcFeeLoading = false);
+          }
+        });
+      }
+    }
+    final deliveryCents = _pcDelivery ?? args.deliveryCents;
+    final serviceCents = _pcService ?? args.serviceCents;
+    final totalCents = args.subtotalCents + deliveryCents + serviceCents;
+
+    final canPay = _agreeToTerms &&
+        _addressConfirmed &&
+        canDeliverHere &&
+        !_placingOrder &&
+        !_pcFeeLoading &&
+        currentUserId != null;
+
+    return Scaffold(
+      appBar: AppBar(
+        elevation: 0,
+        title: Text(context.l10n.checkout,
+            style: TextStyle(
+                color: scheme.onSurface, fontWeight: FontWeight.w700)),
+      ),
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics()),
+        padding: EdgeInsets.only(
+          bottom: Responsive.bottomPaddingForFixedButton(context),
+          left: Responsive.horizontalPadding(context),
+          right: Responsive.horizontalPadding(context),
+          top: Responsive.spacing(context) * 0.5,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // ── Delivery Address + zone guard ──────────────────────────
+            _Section(
+              title: 'Delivery Address',
+              icon: Icons.location_on_rounded,
+              child: Column(
+                children: [
+                  if (addressAsync != null)
+                    addressAsync.when(
+                      loading: () => const SizedBox.shrink(),
+                      error: (_, __) => const SizedBox.shrink(),
+                      data: (addresses) => addresses.isEmpty
+                          ? const SizedBox.shrink()
+                          : SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: addresses.map((a) {
+                                  final sel = selectedAddress?.id == a.id;
+                                  return GestureDetector(
+                                    onTap: () {
+                                      ref
+                                          .read(selectedAddressIdProvider
+                                              .notifier)
+                                          .select(sel ? null : a.id);
+                                      setState(
+                                          () => _addressConfirmed = false);
+                                    },
+                                    child: _AddressChip(
+                                        address: a, isSelected: sel),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                    ),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: EdgeInsets.all(Responsive.spacingSmall(context)),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).cardColor,
+                      borderRadius: BorderRadius.circular(
+                          Responsive.cardRadius(context) - 2),
+                      border: Border.all(color: scheme.outlineVariant),
+                    ),
+                    child: Row(children: [
+                      Icon(Icons.place_rounded,
+                          color: AppTheme.primaryColor, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(deliveryAddress,
+                            style: TextStyle(
+                                fontSize: Responsive.smallText(context),
+                                color: scheme.onSurfaceVariant)),
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            Navigator.pushNamed(context, '/address-book'),
+                        child: const Text('Manage',
+                            style: TextStyle(fontSize: 12)),
+                      ),
+                    ]),
+                  ),
+                  if (hasCoords && !confirmedInZone && !zoneChecking)
+                    _pcZoneWarning(
+                        "This address is outside the delivery area. Choose "
+                        "another address within a delivery zone."),
+                  if (!hasCoords)
+                    _pcZoneWarning(
+                        'Add a delivery address with a map location to continue.'),
+                  const SizedBox(height: 6),
+                  _AddressSlider(
+                    confirmed: _addressConfirmed,
+                    onConfirmed: () =>
+                        setState(() => _addressConfirmed = true),
+                    onReset: () => setState(() => _addressConfirmed = false),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+
+            // ── Delivery Time ──────────────────────────────────────────
+            _Section(
+              title: 'Delivery Time',
+              icon: Icons.schedule_rounded,
+              child: Row(children: [
+                Expanded(
+                  child: _pcTimeTile(
+                    label: 'ASAP',
+                    sub: 'Once packed & sealed',
+                    selected: _scheduledAt == null,
+                    onTap: () => setState(() => _scheduledAt = null),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _pcTimeTile(
+                    label: 'Schedule',
+                    sub: _scheduledAt == null
+                        ? 'Pick a time'
+                        : DateFormat('MMM d, h:mm a').format(_scheduledAt!),
+                    selected: _scheduledAt != null,
+                    onTap: () => _pickSchedule(),
+                  ),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 6),
+
+            // ── Payment Method ─────────────────────────────────────────
+            _Section(
+              title: 'Payment Method',
+              icon: Icons.payment_rounded,
+              child: Column(children: [
+                _pcPayOption(
+                  icon: Icons.account_balance_wallet_rounded,
+                  title: 'Wallet',
+                  sub:
+                      'Balance: ${AppConstants.currencySymbol}${walletBalance.toStringAsFixed(2)}',
+                  selected: _selectedPayment == 'wallet',
+                  onTap: () => setState(() => _selectedPayment = 'wallet'),
+                ),
+                const SizedBox(height: 8),
+                _pcPayOption(
+                  icon: Icons.credit_card_rounded,
+                  title: 'Credit / Debit Card',
+                  sub: 'Visa, Mastercard, and more',
+                  selected: _selectedPayment == 'stripe',
+                  onTap: () => setState(() => _selectedPayment = 'stripe'),
+                ),
+                if (_selectedPayment == 'stripe' && savedCardsAsync != null)
+                  savedCardsAsync.when(
+                    loading: () => const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Center(child: CircularProgressIndicator())),
+                    error: (_, __) => const SizedBox.shrink(),
+                    data: (cards) {
+                      final verified =
+                          cards.where((c) => c.isVerified).toList();
+                      final pending = cards
+                          .where((c) => c.isPending && !c.isExpired)
+                          .toList();
+                      if (verified.isNotEmpty) _selectedSavedCard ??= verified.first;
+                      return Column(children: [
+                        const SizedBox(height: 8),
+                        for (final c in verified)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _SavedCardTile(
+                              card: c,
+                              selected: _selectedSavedCard?.id == c.id,
+                              onTap: () =>
+                                  setState(() => _selectedSavedCard = c),
+                              onDelete: () async {
+                                await ref
+                                    .read(paymentServiceProvider)
+                                    .deleteSavedCard(c.id);
+                                if (_selectedSavedCard?.id == c.id) {
+                                  setState(() => _selectedSavedCard = null);
+                                }
+                                if (currentUserId != null) {
+                                  ref.invalidate(
+                                      savedCardsProvider(currentUserId));
+                                }
+                              },
+                            ),
+                          ),
+                        for (final c in pending)
+                          _CheckoutPendingCardTile(
+                            card: c,
+                            onVerified: () {
+                              if (currentUserId != null) {
+                                ref.invalidate(
+                                    savedCardsProvider(currentUserId));
+                              }
+                            },
+                          ),
+                        if (verified.isEmpty && pending.isEmpty)
+                          Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(top: 8),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              border:
+                                  Border.all(color: scheme.outlineVariant),
+                            ),
+                            child: const Text(
+                              'No saved cards. Add one in Profile → Payment '
+                              'Methods to pay by card, or choose Wallet.',
+                              style: TextStyle(
+                                  fontSize: 12.5, color: Colors.grey),
+                            ),
+                          ),
+                      ]);
+                    },
+                  ),
+              ]),
+            ),
+            const SizedBox(height: 6),
+
+            // ── Health card (optional) ─────────────────────────────────
+            if (args.insuranceOptions.isNotEmpty) ...[
+              _Section(
+                title: 'Health Card',
+                icon: Icons.verified_user_rounded,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Apply a saved health card so the pharmacy can use your '
+                      'benefit. Leave unticked to skip.',
+                      style: TextStyle(
+                          fontSize: 12.5, color: scheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final opt in args.insuranceOptions)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        activeColor: const Color(0xFF0E9F6E),
+                        value: _pcInsuranceId == opt.id,
+                        title: Text(opt.label),
+                        onChanged: (v) => setState(() =>
+                            _pcInsuranceId = (v ?? false) ? opt.id : null),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+
+            // ── Order Summary ──────────────────────────────────────────
+            _Section(
+              title: 'Order Summary',
+              icon: Icons.receipt_long_rounded,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final it in args.items)
+                    _SummaryRow(
+                      '${it.name}${it.qty > 1 ? '  ×${it.qty}' : ''}',
+                      _pcMoney(it.cents * it.qty),
+                    ),
+                  const Divider(height: 16),
+                  _SummaryRow('Subtotal', _pcMoney(args.subtotalCents)),
+                  _SummaryRow(
+                      'Delivery',
+                      _pcFeeLoading
+                          ? 'Calculating…'
+                          : _pcMoney(deliveryCents)),
+                  _SummaryRow(
+                      'Service Fee',
+                      _pcFeeLoading
+                          ? 'Calculating…'
+                          : _pcMoney(serviceCents)),
+                  const Divider(height: 16),
+                  _SummaryRow('Total', _pcMoney(totalCents), isBold: true),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+
+            // ── Special Instructions ───────────────────────────────────
+            _Section(
+              title: 'Special Instructions',
+              icon: Icons.notes_rounded,
+              child: TextField(
+                controller: _notesCtrl,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  hintText: 'Leave at gate, call on arrival…',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+
+            // ── Terms ──────────────────────────────────────────────────
+            Row(children: [
+              Checkbox(
+                value: _agreeToTerms,
+                onChanged: (v) => setState(() => _agreeToTerms = v ?? false),
+                activeColor: AppTheme.primaryColor,
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              Expanded(
+                child: Text('I agree to the HotBite terms and conditions',
+                    style: TextStyle(
+                        fontSize: Responsive.smallText(context),
+                        color: scheme.onSurfaceVariant)),
+              ),
+            ]),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: canPay
+                    ? () => _payPharmacy(args,
+                        address: deliveryAddress, lat: delLat, lng: delLng)
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryColor,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: Colors.grey[300],
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
+                ),
+                child: _placingOrder
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2.2, color: Colors.white))
+                    : Text('Pay Now — ${_pcMoney(totalCents)}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 16)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pcZoneWarning(String msg) => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFDC2626).withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(10),
+          border:
+              Border.all(color: const Color(0xFFDC2626).withValues(alpha: 0.3)),
+        ),
+        child: Row(children: [
+          const Icon(Icons.location_off_rounded,
+              size: 18, color: Color(0xFFDC2626)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(msg,
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFDC2626))),
+          ),
+        ]),
+      );
+
+  Widget _pcTimeTile({
+    required String label,
+    required String sub,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppTheme.primaryColor.withValues(alpha: 0.06)
+              : null,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+              color: selected ? AppTheme.primaryColor : scheme.outlineVariant,
+              width: selected ? 1.4 : 0.6),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label,
+                style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    color: selected
+                        ? AppTheme.primaryColor
+                        : scheme.onSurface)),
+            const SizedBox(height: 2),
+            Text(sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 11.5, color: scheme.onSurfaceVariant)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pcPayOption({
+    required IconData icon,
+    required String title,
+    required String sub,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppTheme.primaryColor.withValues(alpha: 0.06)
+              : null,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+              color: selected ? AppTheme.primaryColor : scheme.outlineVariant,
+              width: selected ? 1.4 : 0.6),
+        ),
+        child: Row(children: [
+          Icon(icon, size: 22, color: AppTheme.primaryColor),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 14)),
+                Text(sub,
+                    style: TextStyle(
+                        fontSize: 11.5, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+          Icon(
+            selected
+                ? Icons.check_circle_rounded
+                : Icons.radio_button_unchecked_rounded,
+            color: selected ? AppTheme.primaryColor : scheme.outlineVariant,
+            size: 22,
+          ),
+        ]),
       ),
     );
   }

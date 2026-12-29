@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../config/supabase_config.dart';
 import '../models/pharmacy_models.dart';
+import '../models/shift_models.dart';
 
 /// Backend access for the pharmacy customer journey. All writes go through the
 /// `pharmacy_*` tables + SECURITY DEFINER RPCs defined in the pharmacy
@@ -16,6 +17,23 @@ class PharmacyService {
   static const _uuid = Uuid();
 
   // ── Discovery ──────────────────────────────────────────────────────────────
+  /// Live (approved + active) pharmacies as a realtime stream, so the customer
+  /// sees accepting_orders flip the moment a pharmacist opens/closes a shift.
+  Stream<List<Pharmacy>> livePharmaciesStream() {
+    return _client
+        .from('pharmacies')
+        .stream(primaryKey: ['id'])
+        .map((rows) {
+          final list = rows
+              .where((r) =>
+                  r['verification_status'] == 'approved' && r['is_active'] == true)
+              .map((e) => Pharmacy.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+          list.sort((a, b) => a.businessName.compareTo(b.businessName));
+          return list;
+        });
+  }
+
   /// Live (approved + active) pharmacies. RLS already hides non-live ones.
   Future<List<Pharmacy>> livePharmacies() async {
     final rows = await _client
@@ -90,6 +108,9 @@ class PharmacyService {
     String? deliveryAddress,
     double? deliveryLat,
     double? deliveryLng,
+    String? allergies,
+    String? currentMedications,
+    String? insuranceId,
   }) async {
     final uid = _client.auth.currentUser!.id;
     final row = await _client
@@ -101,6 +122,11 @@ class PharmacyService {
           if (deliveryAddress != null) 'delivery_address': deliveryAddress,
           if (deliveryLat != null) 'delivery_lat': deliveryLat,
           if (deliveryLng != null) 'delivery_lng': deliveryLng,
+          if (allergies != null && allergies.trim().isNotEmpty)
+            'allergies': allergies.trim(),
+          if (currentMedications != null && currentMedications.trim().isNotEmpty)
+            'current_medications': currentMedications.trim(),
+          if (insuranceId != null) 'insurance_id': insuranceId,
           'status': 'draft',
         })
         .select('id, reference_no, status')
@@ -205,12 +231,49 @@ class PharmacyService {
   }
 
   /// Accept a quote → creates the order (payment pending).
-  Future<PharmacyOrder> acceptQuote(String quoteId) async {
-    final row = await _client.rpc('accept_pharmacy_quote', params: {'p_quote_id': quoteId});
+  Future<PharmacyOrder> acceptQuote(
+    String quoteId, {
+    String? deliveryAddress,
+    double? deliveryLat,
+    double? deliveryLng,
+    DateTime? scheduledFor,
+  }) async {
+    final row = await _client.rpc('accept_pharmacy_quote', params: {
+      'p_quote_id': quoteId,
+      if (deliveryAddress != null && deliveryAddress.trim().isNotEmpty)
+        'p_delivery_address': deliveryAddress.trim(),
+      if (deliveryLat != null) 'p_delivery_lat': deliveryLat,
+      if (deliveryLng != null) 'p_delivery_lng': deliveryLng,
+      if (scheduledFor != null)
+        'p_scheduled_for': scheduledFor.toUtc().toIso8601String(),
+    });
     final map = row is List
         ? Map<String, dynamic>.from(row.first)
         : Map<String, dynamic>.from(row as Map);
     return PharmacyOrder.fromJson(map);
+  }
+
+  /// Distance-based delivery + food-style service fee for an issued quote at a
+  /// delivery location (same math as OTC/food). Used by the Approve & checkout
+  /// screen so the shown fees match what accept_pharmacy_quote will charge.
+  Future<({int subtotalCents, int deliveryCents, int serviceFeeCents, int totalCents})>
+      quoteFeeQuote({
+    required String quoteId,
+    double? deliveryLat,
+    double? deliveryLng,
+  }) async {
+    final res = await _client.rpc('pharmacy_quote_fee_quote', params: {
+      'p_quote_id': quoteId,
+      if (deliveryLat != null) 'p_delivery_lat': deliveryLat,
+      if (deliveryLng != null) 'p_delivery_lng': deliveryLng,
+    });
+    final m = Map<String, dynamic>.from(res as Map);
+    return (
+      subtotalCents: (m['subtotal_cents'] as num).toInt(),
+      deliveryCents: (m['delivery_cents'] as num).toInt(),
+      serviceFeeCents: (m['service_fee_cents'] as num).toInt(),
+      totalCents: (m['total_cents'] as num).toInt(),
+    );
   }
 
   /// Decline an open quote.
@@ -243,6 +306,31 @@ class PharmacyService {
   }
 
   // ── Pharmacy side (staff) ────────────────────────────────────────────────────
+  /// True only for an account that may open the clinical console: a pharmacy
+  /// owner, or an ACTIVE staff member whose role is pharmacist or manager.
+  /// Cashier / assistant / fulfilment staff and plain customers are excluded, so
+  /// only a pharmacist login reaches the Pharmacy Dashboard.
+  Future<bool> isPharmacist() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return false;
+    // Owner of any pharmacy?
+    final owned = await _client
+        .from('pharmacies')
+        .select('id')
+        .eq('owner_id', uid)
+        .limit(1);
+    if ((owned as List).isNotEmpty) return true;
+    // Active pharmacist / manager staff?
+    final staff = await _client
+        .from('pharmacy_staff')
+        .select('id')
+        .eq('user_id', uid)
+        .eq('is_active', true)
+        .inFilter('role', ['pharmacist', 'manager', 'owner'])
+        .limit(1);
+    return (staff as List).isNotEmpty;
+  }
+
   /// Pharmacies the signed-in user owns or actively staffs.
   Future<List<Pharmacy>> myPharmacies() async {
     final rows = await _client.rpc('my_pharmacies');
@@ -251,21 +339,12 @@ class PharmacyService {
         .toList();
   }
 
-  /// Prescription review queue for a pharmacy (open, non-terminal states).
+  /// Prescription review queue for a pharmacy (open, non-terminal states),
+  /// including the live patient name — via a pharmacist-gated SECURITY DEFINER
+  /// RPC so the queue shows real names without broadening PHI RLS.
   Future<List<Prescription>> reviewQueue(String pharmacyId) async {
     final rows = await _client
-        .from('pharmacy_prescriptions')
-        .select('id, reference_no, status, submitted_at')
-        .eq('pharmacy_id', pharmacyId)
-        .inFilter('status', [
-          'submitted',
-          'under_review',
-          'info_required',
-          'verification_pending',
-          'verified',
-          'quotation_issued',
-        ])
-        .order('submitted_at', ascending: true);
+        .rpc('pharmacy_review_queue', params: {'p_pharmacy': pharmacyId});
     return (rows as List)
         .map((e) => Prescription.fromJson(Map<String, dynamic>.from(e)))
         .toList();
@@ -345,9 +424,42 @@ class PharmacyService {
         .toList();
   }
 
+  /// Completed (delivered) orders for this pharmacy since local midnight today.
+  Future<List<PharmacyOrder>> completedToday(String pharmacyId) async {
+    final now = DateTime.now();
+    final startUtc =
+        DateTime(now.year, now.month, now.day).toUtc().toIso8601String();
+    final rows = await _client
+        .from('pharmacy_orders')
+        .select('id, reference_no, status, payment_status, total_cents, '
+            'placed_at, delivered_at')
+        .eq('pharmacy_id', pharmacyId)
+        .eq('status', 'delivered')
+        .gte('delivered_at', startUtc)
+        .order('delivered_at', ascending: false);
+    return (rows as List)
+        .map((e) => PharmacyOrder.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
   /// Verified pharmacist authorizes medication release → creates the delivery.
   Future<void> authorizeRelease(String orderId) async {
     await _client.rpc('authorize_pharmacy_release', params: {'p_order_id': orderId});
+  }
+
+  /// Open/close the pharmacy for new orders (the Open/Closed pill + Hours
+  /// "Prescription orders" toggle). Persists pharmacies.accepting_orders.
+  Future<bool> setAcceptingOrders(String pharmacyId, bool accepting) async {
+    final res = await _client.rpc('pharmacy_set_accepting_orders',
+        params: {'p_pharmacy': pharmacyId, 'p_accepting': accepting});
+    return res == true;
+  }
+
+  /// Resolve a returning bag: 'returned' (received back) or 'seal_broken'
+  /// (tamper → failed). Updates pharmacy_deliveries + audit.
+  Future<void> resolveReturn(String deliveryId, String action) async {
+    await _client.rpc('pharmacy_resolve_return',
+        params: {'p_delivery': deliveryId, 'p_action': action});
   }
 
   // ── Driver side ──────────────────────────────────────────────────────────────
@@ -369,6 +481,21 @@ class PharmacyService {
   Future<void> verifyDelivery(String deliveryId, String pin) async {
     await _client.rpc('verify_pharmacy_delivery',
         params: {'p_delivery_id': deliveryId, 'p_pin': pin});
+  }
+
+  /// Pharmacy enters the pickup code the driver presents, to confirm it is
+  /// handing the order to the right driver.
+  Future<void> confirmPickupAsPharmacy(String deliveryId, String pin) async {
+    await _client.rpc('pharmacy_confirm_pickup',
+        params: {'p_delivery_id': deliveryId, 'p_pin': pin});
+  }
+
+  /// Customer reads their own delivery code to present to the driver at the door.
+  /// Returns {delivery_pin, status, has_driver} or {} if no delivery row yet.
+  Future<Map<String, dynamic>> customerDeliveryCode(String orderId) async {
+    final res = await _client
+        .rpc('pharmacy_customer_delivery_code', params: {'p_order_id': orderId});
+    return Map<String, dynamic>.from(res as Map);
   }
 
   /// Driver reports a delivery they cannot complete. requiresReturn (or a
@@ -415,6 +542,7 @@ class PharmacyService {
     final rows = await _client
         .from('pharmacy_patient_insurance')
         .select('id, patient_id, provider_id, member_no, created_at, '
+            'front_image_path, back_image_path, '
             'pharmacy_insurance_providers(name, kind), '
             'pharmacy_patient_profiles(full_name)')
         .eq('account_user_id', uid)
@@ -422,33 +550,103 @@ class PharmacyService {
     return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
-  Future<void> addInsurance({
+  /// Inserts an insurance record and returns its new id (so card images can be
+  /// uploaded under that id and attached).
+  Future<String> addInsurance({
     required String patientId,
     required String providerId,
     required String memberNo,
   }) async {
     final uid = _client.auth.currentUser!.id;
-    await _client.from('pharmacy_patient_insurance').insert({
-      'account_user_id': uid,
-      'patient_id': patientId,
-      'provider_id': providerId,
-      'member_no': memberNo.trim(),
-    });
+    final row = await _client
+        .from('pharmacy_patient_insurance')
+        .insert({
+          'account_user_id': uid,
+          'patient_id': patientId,
+          'provider_id': providerId,
+          'member_no': memberNo.trim(),
+        })
+        .select('id')
+        .single();
+    return row['id'].toString();
+  }
+
+  /// Uploads one side (front/back) of a health card to the PRIVATE pharmacy-rx
+  /// bucket under `<uid>/insurance/<insuranceId>/<side>_<uuid>.jpg` and returns
+  /// the storage path. A unique filename per upload avoids an UPDATE on storage
+  /// (no upsert → no 403), old files simply orphan on replace.
+  Future<String> uploadInsuranceImage({
+    required String insuranceId,
+    required File file,
+    required String side, // 'front' | 'back'
+  }) async {
+    final uid = _client.auth.currentUser!.id;
+    final path = '$uid/insurance/$insuranceId/${side}_${_uuid.v4()}.jpg';
+    await _client.storage.from(_rxBucket).upload(
+          path,
+          file,
+          fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: false),
+        );
+    return path;
+  }
+
+  /// Attaches uploaded card-image paths to an insurance record.
+  Future<void> setInsuranceImages({
+    required String id,
+    String? frontPath,
+    String? backPath,
+  }) async {
+    await _client.from('pharmacy_patient_insurance').update({
+      if (frontPath != null) 'front_image_path': frontPath,
+      if (backPath != null) 'back_image_path': backPath,
+    }).eq('id', id);
+  }
+
+  /// A short-lived signed URL for a private card image (owner-readable via RLS).
+  Future<String> insuranceImageUrl(String storagePath) {
+    return _client.storage.from(_rxBucket).createSignedUrl(storagePath, 3600);
   }
 
   Future<void> deleteInsurance(String id) async {
     await _client.from('pharmacy_patient_insurance').delete().eq('id', id);
   }
 
+  // ── Customer returns ─────────────────────────────────────────────────────────
+  /// Opens a return request against one of the customer's own orders.
+  Future<void> requestReturn({
+    required String orderId,
+    required String reason,
+  }) async {
+    await _client.rpc('request_pharmacy_return', params: {
+      'p_order_id': orderId,
+      'p_reason': reason,
+    });
+  }
+
+  /// The customer's own return requests (incidents they reported).
+  Future<List<Map<String, dynamic>>> myReturnRequests() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) return [];
+    final rows = await _client
+        .from('pharmacy_incidents')
+        .select('id, order_id, description, status, created_at, '
+            'pharmacy_orders(reference_no)')
+        .eq('reported_by', uid)
+        .eq('incident_type', 'customer_return_request')
+        .order('created_at', ascending: false);
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
   // ── Assignment (pharmacy side) ───────────────────────────────────────────────
-  /// Deliveries created by release that still need a driver.
+  /// Deliveries created by release that need a driver, or are assigned and
+  /// awaiting the pharmacy to confirm pickup (driver presents their code).
   Future<List<Map<String, dynamic>>> unassignedDeliveries(String pharmacyId) async {
     final rows = await _client
         .from('pharmacy_deliveries')
-        .select('id, order_id, pickup_pin, dropoff_address, package_count, '
+        .select('id, order_id, status, driver_id, dropoff_address, package_count, '
             'pharmacy_orders(reference_no)')
         .eq('pharmacy_id', pharmacyId)
-        .eq('status', 'unassigned')
+        .inFilter('status', ['unassigned', 'assigned', 'arrived_pickup'])
         .order('created_at');
     return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
   }
@@ -514,16 +712,53 @@ class PharmacyService {
     );
   }
 
+  /// Server-authoritative OTC price breakdown for the given items + delivery
+  /// coordinates. Delivery is distance-based and the service fee uses the same
+  /// formula as the food checkout (see pharmacy_otc_quote / the fee helpers).
+  /// The returned total is exactly what place_pharmacy_otc_order will charge.
+  Future<({int subtotalCents, int deliveryCents, int serviceFeeCents, int totalCents})>
+      otcQuote({
+    required String pharmacyId,
+    required List<Map<String, dynamic>> items,
+    double? deliveryLat,
+    double? deliveryLng,
+  }) async {
+    final row = await _client.rpc('pharmacy_otc_quote', params: {
+      'p_pharmacy': pharmacyId,
+      'p_items': items,
+      if (deliveryLat != null) 'p_delivery_lat': deliveryLat,
+      if (deliveryLng != null) 'p_delivery_lng': deliveryLng,
+    });
+    final m = row is List
+        ? Map<String, dynamic>.from(row.first as Map)
+        : Map<String, dynamic>.from(row as Map);
+    return (
+      subtotalCents: (m['subtotal_cents'] as num?)?.toInt() ?? 0,
+      deliveryCents: (m['delivery_cents'] as num?)?.toInt() ?? 0,
+      serviceFeeCents: (m['service_fee_cents'] as num?)?.toInt() ?? 0,
+      totalCents: (m['total_cents'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   /// Place an OTC order (items: [{product_id, qty}]) for one pharmacy.
   Future<PharmacyOrder> placeOtcOrder({
     required String pharmacyId,
     required List<Map<String, dynamic>> items,
     required String deliveryAddress,
+    double? deliveryLat,
+    double? deliveryLng,
+    DateTime? scheduledFor,
+    String? insuranceId,
   }) async {
     final row = await _client.rpc('place_pharmacy_otc_order', params: {
       'p_pharmacy': pharmacyId,
       'p_items': items,
       'p_delivery_address': deliveryAddress,
+      if (deliveryLat != null) 'p_delivery_lat': deliveryLat,
+      if (deliveryLng != null) 'p_delivery_lng': deliveryLng,
+      if (scheduledFor != null)
+        'p_scheduled_for': scheduledFor.toUtc().toIso8601String(),
+      if (insuranceId != null) 'p_insurance_id': insuranceId,
     });
     final map = row is List
         ? Map<String, dynamic>.from(row.first)
@@ -539,10 +774,23 @@ class PharmacyService {
         .from('pharmacy_otc_products')
         .select('id, pharmacy_id, name, description, image_url, category, '
             'classification, price_cents, stock_qty, age_restricted, is_active, '
-            'updated_at')
+            'barcode, updated_at')
         .eq('pharmacy_id', pharmacyId)
         .order('is_active', ascending: false)
         .order('name');
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+  }
+
+  /// Paid orders for the Payouts tab — placed_at + total, newest first.
+  /// Grouping by day and totals are computed client-side from live rows.
+  Future<List<Map<String, dynamic>>> paidOrdersForPayout(String pharmacyId) async {
+    final rows = await _client
+        .from('pharmacy_orders')
+        .select('id, reference_no, total_cents, placed_at, payment_status')
+        .eq('pharmacy_id', pharmacyId)
+        .eq('payment_status', 'paid')
+        .order('placed_at', ascending: false)
+        .limit(400);
     return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
@@ -557,6 +805,7 @@ class PharmacyService {
     int stockQty = 0,
     bool ageRestricted = false,
     String? imageUrl,
+    String? barcode,
     bool isActive = true,
   }) async {
     await _client.from('pharmacy_otc_products').insert({
@@ -570,6 +819,7 @@ class PharmacyService {
       'stock_qty': stockQty,
       'age_restricted': ageRestricted,
       if (imageUrl != null && imageUrl.trim().isNotEmpty) 'image_url': imageUrl.trim(),
+      'barcode': (barcode != null && barcode.trim().isNotEmpty) ? barcode.trim() : null,
       'is_active': isActive,
     });
   }
@@ -585,6 +835,7 @@ class PharmacyService {
     bool? ageRestricted,
     bool? isActive,
     String? imageUrl,
+    String? barcode,
   }) async {
     final data = <String, dynamic>{
       'updated_at': DateTime.now().toUtc().toIso8601String(),
@@ -597,6 +848,7 @@ class PharmacyService {
     if (ageRestricted != null) data['age_restricted'] = ageRestricted;
     if (isActive != null) data['is_active'] = isActive;
     if (imageUrl != null) data['image_url'] = imageUrl.trim();
+    if (barcode != null) data['barcode'] = barcode.trim().isEmpty ? null : barcode.trim();
     await _client.from('pharmacy_otc_products').update(data).eq('id', id);
   }
 
@@ -613,6 +865,74 @@ class PharmacyService {
 
   Future<void> deleteProduct(String id) async {
     await _client.from('pharmacy_otc_products').delete().eq('id', id);
+  }
+
+  // ── Pharmacist shift control ─────────────────────────────────────────────────
+  Map<String, dynamic> _asMap(dynamic row) => row is List
+      ? Map<String, dynamic>.from(row.first as Map)
+      : Map<String, dynamic>.from(row as Map);
+
+  /// Set or change the 6-digit shift PIN (server-hashed; weak PINs rejected).
+  Future<ShiftActionResult> setShiftPin(String pin) async {
+    final row = await _client.rpc('set_pharmacist_pin', params: {'p_pin': pin});
+    return ShiftActionResult.fromJson(_asMap(row));
+  }
+
+  /// Verify the PIN to unlock the screen or sign off an approval.
+  Future<ShiftActionResult> verifyShiftPin(String pin) async {
+    final row = await _client.rpc('verify_shift_pin', params: {'p_pin': pin});
+    return ShiftActionResult.fromJson(_asMap(row));
+  }
+
+  /// Start a shift. The server matches the registration number against the
+  /// approved credential, checks the PIN, expiry and assignment, all server-side.
+  Future<ShiftActionResult> startShift({
+    required String pharmacyId,
+    required String registrationNumber,
+    required String pin,
+    String entryMethod = 'scan',
+    String? deviceId,
+    String? statementVersion,
+    String? requestKey,
+  }) async {
+    final row = await _client.rpc('start_pharmacist_shift', params: {
+      'p_pharmacy': pharmacyId,
+      'p_registration_number': registrationNumber,
+      'p_pin': pin,
+      'p_entry_method': entryMethod,
+      'p_device_id': deviceId,
+      'p_statement_version': statementVersion,
+      'p_request_key': requestKey,
+    });
+    return ShiftActionResult.fromJson(_asMap(row));
+  }
+
+  /// The caller's current open, non-expired shift (null if none).
+  Future<ActiveShift?> activeShift() async {
+    final row = await _client.rpc('get_my_active_shift');
+    if (row == null) return null;
+    final map = row is Map ? Map<String, dynamic>.from(row) : null;
+    return ActiveShift.fromJson(map);
+  }
+
+  /// End a shift (self, or a manager ending a forgotten one).
+  Future<ShiftActionResult> endShift(String shiftId, {String reason = 'self'}) async {
+    final row = await _client.rpc('end_pharmacist_shift',
+        params: {'p_shift_id': shiftId, 'p_reason': reason});
+    return ShiftActionResult.fromJson(_asMap(row));
+  }
+
+  /// Open shifts at a pharmacy (manager view). RLS limits visibility.
+  Future<List<Map<String, dynamic>>> pharmacyShifts(String pharmacyId,
+      {bool openOnly = true}) async {
+    var q = _client
+        .from('pharmacist_shifts')
+        .select('id, pharmacist_user_id, started_at, expires_at, ended_at, '
+            'end_reason, entry_method')
+        .eq('pharmacy_id', pharmacyId);
+    if (openOnly) q = q.isFilter('ended_at', null);
+    final rows = await q.order('started_at', ascending: false).limit(50);
+    return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
   }
 
   // ── Admin side ───────────────────────────────────────────────────────────────
@@ -640,7 +960,7 @@ class PharmacyService {
     final rows = await _client
         .from('pharmacist_credentials')
         .select('id, registration_no, expires_on, verification_status, '
-            'pharmacy_id, user_id, pharmacies(business_name), users(full_name)')
+            'pharmacy_id, user_id, pharmacies(business_name), users(name)')
         .inFilter('verification_status', ['pending', 'in_review'])
         .order('created_at', ascending: true);
     return (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
@@ -666,6 +986,57 @@ class PharmacyService {
 
   Future<void> adminSetFlag(String key, bool on) async {
     await _client.rpc('pharmacy_admin_set_flag', params: {'p_key': key, 'p_on': on});
+  }
+
+  // ── Admin operational oversight (orders / Rx / returns / OTC) ─────────────────
+  List<Map<String, dynamic>> _list(dynamic res) =>
+      (res as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+  Future<List<Map<String, dynamic>>> adminOrders({String? status, int limit = 100}) async {
+    final res = await _client.rpc('pharmacy_admin_orders',
+        params: {'p_status': status, 'p_limit': limit});
+    return _list(res);
+  }
+
+  Future<Map<String, dynamic>> adminOrderDetail(String orderId) async {
+    final res = await _client
+        .rpc('pharmacy_admin_order_detail', params: {'p_order': orderId});
+    return Map<String, dynamic>.from(res as Map);
+  }
+
+  Future<void> adminSetOrderStatus(String orderId, String status,
+      {String? reason}) async {
+    await _client.rpc('pharmacy_admin_set_order_status',
+        params: {'p_order': orderId, 'p_status': status, 'p_reason': reason});
+  }
+
+  Future<List<Map<String, dynamic>>> adminPrescriptions(
+      {String? status, int limit = 100}) async {
+    final res = await _client.rpc('pharmacy_admin_prescriptions',
+        params: {'p_status': status, 'p_limit': limit});
+    return _list(res);
+  }
+
+  Future<List<Map<String, dynamic>>> adminReturns({String? status, int limit = 100}) async {
+    final res = await _client.rpc('pharmacy_admin_returns',
+        params: {'p_status': status, 'p_limit': limit});
+    return _list(res);
+  }
+
+  Future<void> adminResolveIncident(String incidentId, String status) async {
+    await _client.rpc('pharmacy_admin_resolve_incident',
+        params: {'p_incident': incidentId, 'p_status': status});
+  }
+
+  Future<List<Map<String, dynamic>>> adminOtcProducts({String? query, int limit = 200}) async {
+    final res = await _client.rpc('pharmacy_admin_otc_products',
+        params: {'p_query': query, 'p_limit': limit});
+    return _list(res);
+  }
+
+  Future<void> adminSetOtcActive(String productId, bool active) async {
+    await _client.rpc('pharmacy_admin_set_otc_active',
+        params: {'p_product': productId, 'p_active': active});
   }
 
   /// Best-effort cleanup if the user abandons a draft mid-wizard.

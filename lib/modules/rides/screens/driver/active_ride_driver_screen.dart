@@ -336,7 +336,7 @@ class _ActiveRideDriverScreenState
       setState(() {
         _routePoints = [_pickupLatLng, _destLatLng];
       });
-      AppLogger.warning('Routing failed, using fallback: $e');
+      AppLogger.warning('Routing failed, using fallback: ${friendlyError(e)}');
     } finally {
       if (mounted) {
         setState(() => _isLoadingRoute = false);
@@ -520,7 +520,7 @@ class _ActiveRideDriverScreenState
       if (!mounted) return;
       setState(() => _isUpdating = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update status: $e')),
+        SnackBar(content: Text('Failed to update status: ${friendlyError(e)}')),
       );
     }
   }
@@ -596,7 +596,32 @@ class _ActiveRideDriverScreenState
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not start waiting fee: $e')),
+        SnackBar(content: Text('Could not start waiting fee: ${friendlyError(e)}')),
+      );
+    }
+  }
+
+  /// Stop the pickup waiting fee: charge what's accrued so far, freeze the meter
+  /// and stop the extra per-minute charges, so the driver can get going.
+  Future<void> _stopWaitingFee() async {
+    setState(() => _isUpdating = true);
+    try {
+      // Same endpoint as the pause fee — it charges the accrued amount and
+      // clears waiting_started_at so the final fare isn't double-charged.
+      await _chargePauseFeeAndNotify();
+      _waitingTicker?.cancel();
+      _waitingTicker = null;
+      if (!mounted) return;
+      setState(() {
+        _waitingActive = false;
+        _waitingFrozenAt = DateTime.now();
+        _isUpdating = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isUpdating = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not stop waiting fee: ${friendlyError(e)}')),
       );
     }
   }
@@ -822,7 +847,7 @@ class _ActiveRideDriverScreenState
       if (!mounted) return;
       setState(() => _isUpdating = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not pause ride: $e')),
+        SnackBar(content: Text('Could not pause ride: ${friendlyError(e)}')),
       );
     }
   }
@@ -856,7 +881,7 @@ class _ActiveRideDriverScreenState
       if (!mounted) return;
       setState(() => _isUpdating = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not resume ride: $e')),
+        SnackBar(content: Text('Could not resume ride: ${friendlyError(e)}')),
       );
     }
   }
@@ -966,7 +991,7 @@ class _ActiveRideDriverScreenState
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not start pause charge: $e')),
+        SnackBar(content: Text('Could not start pause charge: ${friendlyError(e)}')),
       );
     }
   }
@@ -1011,7 +1036,7 @@ class _ActiveRideDriverScreenState
       setState(() => _isUpdating = false);
       final msg = e.toString().contains('Invalid PIN')
           ? 'Wrong code — ask the customer for their 6-digit code'
-          : 'Failed to start ride: $e';
+          : 'Failed to start ride: ${friendlyError(e)}';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
   }
@@ -1528,6 +1553,37 @@ class _ActiveRideDriverScreenState
               ],
             ),
           ),
+          // Let the driver stop the wait charge and get going.
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: ElevatedButton.icon(
+              onPressed: _isUpdating ? null : _stopWaitingFee,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF22C55E),
+                foregroundColor: Colors.white,
+                disabledBackgroundColor:
+                    const Color(0xFF22C55E).withValues(alpha: 0.4),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 0,
+              ),
+              icon: _isUpdating
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2.5),
+                    )
+                  : const Icon(Icons.play_arrow_rounded, size: 20),
+              label: const Text(
+                'Customer here — stop waiting fee',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
         ],
 
         Text(

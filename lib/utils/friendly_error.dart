@@ -34,6 +34,21 @@ String friendlyError(Object? error) {
     return 'Request timed out. Please try again.';
   }
 
+  // Duffel product not enabled on the account yet (Stays / Cars).
+  if (msg.contains("isn't enabled on this duffel") ||
+      msg.contains('request access to duffel') ||
+      msg.contains('not enabled on this duffel')) {
+    if (msg.contains('stays') || msg.contains('accommodation')) {
+      return "Stays aren't available just yet — we're switching them on soon. "
+          'Please check back later.';
+    }
+    if (msg.contains('cars') || msg.contains('car hire') || msg.contains('rental')) {
+      return "Car hire isn't available just yet — we're switching it on soon. "
+          'Please check back later.';
+    }
+    return "This service isn't available just yet. Please check back later.";
+  }
+
   // Auth
   if (msg.contains('invalid login') || msg.contains('invalid credentials')) {
     return 'Incorrect email or password. Please try again.';
@@ -127,9 +142,36 @@ String friendlyError(Object? error) {
   if (msg.contains('lost_card') || msg.contains('stolen_card'))
     return 'Your card could not be processed. Please use a different card.';
 
+  // Pharmacy review / quote
+  if (msg.contains('not_verified_pharmacist')) {
+    return 'This account is not a verified pharmacist for this pharmacy, so it '
+        'cannot review prescriptions or send a price. A registered pharmacist '
+        'with an approved credential must do this.';
+  }
+  if (msg.contains('must_be_verified_first')) {
+    return 'Verify the prescription before sending a price.';
+  }
+  if (msg.contains('invalid_state')) {
+    return 'This prescription has already moved on and can no longer be reviewed here.';
+  }
+  if (msg.contains('no_items')) {
+    return 'Add at least one medicine with a price before sending.';
+  }
+  if (msg.contains('controlled_disabled') || msg.contains('cold_chain_disabled') ||
+      msg.contains('prohibited_item')) {
+    return 'That medicine type can\'t be dispensed through the app right now.';
+  }
+
   // Supabase / Postgres
   if (msg.contains('changed twice per year') || msg.contains('changed_twice_per_year')) {
     return "You've already changed your birthday the maximum number of times this year. Contact support if you need it corrected.";
+  }
+  // Ride: one active/scheduled ride per passenger.
+  if (msg.contains('active_ride_exists') ||
+      msg.contains('uq_passenger_active_ride') ||
+      msg.contains('ride in progress or scheduled')) {
+    return 'You already have a ride in progress or scheduled. Finish or '
+        'cancel it from "My rides" before booking another.';
   }
   if (msg.contains('duplicate key') || msg.contains('unique constraint')) {
     return 'This record already exists.';

@@ -10,6 +10,7 @@ import '../../../screens/driver/home/driver_dashboard_screen.dart';
 import '../../../screens/restaurant/home/restaurant_dashboard_screen.dart';
 import '../../../screens/admin/core/admin_gate.dart';
 import '../../../modules/car_services/screens/provider/car_service_provider_dashboard_screen.dart';
+import '../../../modules/pharmacy/screens/pharmacy/pharmacy_dashboard_screen.dart';
 import '../../../web/restaurant/restaurant_landing_page.dart';
 import '../../../web/restaurant/restaurant_web_app.dart';
 import '../../../web/customer/customer_web_app.dart';
@@ -142,6 +143,11 @@ class _AuthLaunchGateScreenState extends ConsumerState<AuthLaunchGateScreen> {
           return const RoleGuard(
             allowedRoles: ['service_provider'],
             child: CarServiceProviderDashboardScreen(),
+          );
+        case 'pharmacy':
+          return const RoleGuard(
+            allowedRoles: ['pharmacy'],
+            child: PharmacyDashboardScreen(),
           );
         default:
           WidgetsBinding.instance.addPostFrameCallback((_) {

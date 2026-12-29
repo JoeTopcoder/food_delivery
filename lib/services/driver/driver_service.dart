@@ -178,12 +178,28 @@ class DriverService {
   ) async {
     try {
       AppLogger.info('Updating driver active services: $driverId -> $services');
+      // Keep the ride-dispatch fields in lockstep with the chosen services so a
+      // driver who switches to Rides (or Both) actually receives ride offers,
+      // and one who switches to Food only stops receiving them.
+      final hasRides = services.contains('ride_sharing');
+      final hasFood = services.contains('food_delivery');
+      final serviceType = hasRides && hasFood
+          ? 'both'
+          : hasRides
+              ? 'ride_sharing'
+              : 'food_delivery';
+      final update = <String, dynamic>{
+        'active_services': services,
+        'service_type': serviceType,
+        'is_available_for_rides': hasRides,
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      // Match the existing rides onboarding: enabling rides marks the driver
+      // ride-approved (same behaviour as the rides availability toggle).
+      if (hasRides) update['is_ride_driver_approved'] = true;
       await _supabaseClient
           .from(AppConstants.tableDrivers)
-          .update({
-            'active_services': services,
-            'updated_at': DateTime.now().toIso8601String(),
-          })
+          .update(update)
           .eq('id', driverId);
       AppLogger.info('Driver active services updated');
     } catch (e) {

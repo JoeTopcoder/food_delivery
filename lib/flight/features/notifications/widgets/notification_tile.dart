@@ -5,7 +5,6 @@ import '../../../core/theme/app_icons.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/icon_tile.dart';
 import '../../../core/widgets/press_effect.dart';
-import '../../../data/mock_data.dart';
 import '../../../models/models.dart';
 import '../notification_feed.dart';
 
@@ -199,7 +198,7 @@ class NotificationTile extends StatelessWidget {
   /// "Just now", "18m ago", "3h ago", "Yesterday", "30 Aug" — against the
   /// app's clock.
   static String ago(DateTime at) {
-    final DateTime now = MockData.now;
+    final DateTime now = DateTime.now();
     final Duration since = now.difference(at);
     if (since.inMinutes < 1) return 'Just now';
     if (since.inMinutes < 60) return '${since.inMinutes}m ago';

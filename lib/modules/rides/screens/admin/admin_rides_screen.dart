@@ -9,12 +9,16 @@ const _kPurple = Color(0xFF155EEF);
 
 // ── Providers ─────────────────────────────────────────────────────────────────
 
-final _ridesOverviewProvider =
-    FutureProvider<Map<String, dynamic>>((ref) async {
+final _ridesOverviewProvider = FutureProvider<Map<String, dynamic>>((
+  ref,
+) async {
   final client = Supabase.instance.client;
   final todayStart = DateTime.now();
-  final todayMidnight = DateTime(todayStart.year, todayStart.month, todayStart.day)
-      .toIso8601String();
+  final todayMidnight = DateTime(
+    todayStart.year,
+    todayStart.month,
+    todayStart.day,
+  ).toIso8601String();
 
   final totalTodayRes = await client
       .from('ride_requests')
@@ -41,7 +45,9 @@ final _ridesOverviewProvider =
       .gte('completed_at', todayMidnight);
   double revenueToday = 0.0;
   for (final row in (revenueRes as List)) {
-    revenueToday += (((row['final_fare'] ?? row['estimated_fare']) as num?) ?? 0).toDouble();
+    revenueToday +=
+        (((row['final_fare'] ?? row['estimated_fare']) as num?) ?? 0)
+            .toDouble();
   }
 
   final recentActiveRes = await client
@@ -62,29 +68,31 @@ final _ridesOverviewProvider =
 });
 
 final _allRidesProvider =
-    FutureProvider.family<List<Map<String, dynamic>>, _RidesQuery>((ref, q) async {
-  final client = Supabase.instance.client;
-  var query = client
-      .from('ride_requests')
-      .select('*, users!ride_requests_customer_id_fkey(name)')
-      .order('created_at', ascending: false)
-      .range(q.offset, q.offset + q.limit - 1);
+    FutureProvider.family<List<Map<String, dynamic>>, _RidesQuery>((
+      ref,
+      q,
+    ) async {
+      final client = Supabase.instance.client;
+      var query = client
+          .from('ride_requests')
+          .select('*, users!ride_requests_customer_id_fkey(name)')
+          .order('created_at', ascending: false)
+          .range(q.offset, q.offset + q.limit - 1);
 
-  if (q.statusFilter != null) {
-    query = client
-        .from('ride_requests')
-        .select('*, users!ride_requests_customer_id_fkey(name)')
-        .eq('ride_status', q.statusFilter!)
-        .order('created_at', ascending: false)
-        .range(q.offset, q.offset + q.limit - 1);
-  }
+      if (q.statusFilter != null) {
+        query = client
+            .from('ride_requests')
+            .select('*, users!ride_requests_customer_id_fkey(name)')
+            .eq('ride_status', q.statusFilter!)
+            .order('created_at', ascending: false)
+            .range(q.offset, q.offset + q.limit - 1);
+      }
 
-  final data = await query;
-  return List<Map<String, dynamic>>.from(data as List);
-});
+      final data = await query;
+      return List<Map<String, dynamic>>.from(data as List);
+    });
 
-final _ridePricingProvider =
-    FutureProvider<Map<String, dynamic>>((ref) async {
+final _ridePricingProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   try {
     final data = await Supabase.instance.client
         .from('ride_config')
@@ -101,14 +109,14 @@ final _ridePricingProvider =
 });
 
 Map<String, dynamic> _defaultRideConfig() => {
-      'id': 'default',
-      'base_fare': 250.0,
-      'per_km_rate': 80.0,
-      'per_minute_rate': 15.0,
-      'minimum_fare': 300.0,
-      'peak_multiplier': 1.5,
-      'night_surcharge': 1.25,
-    };
+  'id': 'default',
+  'base_fare': 250.0,
+  'per_km_rate': 80.0,
+  'per_minute_rate': 15.0,
+  'minimum_fare': 300.0,
+  'peak_multiplier': 1.5,
+  'night_surcharge': 1.25,
+};
 
 // ── Query param value object ───────────────────────────────────────────────────
 
@@ -146,7 +154,11 @@ class _AdminRidesScreenState extends ConsumerState<AdminRidesScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 4, vsync: this, initialIndex: widget.initialTab);
+    _tabs = TabController(
+      length: 5,
+      vsync: this,
+      initialIndex: widget.initialTab,
+    );
   }
 
   @override
@@ -159,11 +171,15 @@ class _AdminRidesScreenState extends ConsumerState<AdminRidesScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Rides Hub', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text(
+          'Rides Hub',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         backgroundColor: _kPurple,
         foregroundColor: Colors.white,
         bottom: TabBar(
           controller: _tabs,
+          isScrollable: true,
           indicatorColor: Colors.white,
           labelColor: Colors.white,
           unselectedLabelColor: Colors.white60,
@@ -172,6 +188,7 @@ class _AdminRidesScreenState extends ConsumerState<AdminRidesScreen>
             Tab(text: 'All Rides'),
             Tab(text: 'Pricing'),
             Tab(text: 'Promos'),
+            Tab(text: 'Launch'),
           ],
         ),
       ),
@@ -182,6 +199,7 @@ class _AdminRidesScreenState extends ConsumerState<AdminRidesScreen>
           _AllRidesTab(),
           _PricingTab(),
           _PromosTab(),
+          _LaunchTab(),
         ],
       ),
     );
@@ -200,10 +218,15 @@ class _OverviewTab extends ConsumerWidget {
       color: _kPurple,
       onRefresh: () async => ref.invalidate(_ridesOverviewProvider),
       child: async.when(
-        loading: () => const Center(child: CircularProgressIndicator(color: _kPurple)),
-        error: (e, _) => _ErrorRetry(message: e.toString(), onRetry: () => ref.invalidate(_ridesOverviewProvider)),
+        loading: () =>
+            const Center(child: CircularProgressIndicator(color: _kPurple)),
+        error: (e, _) => _ErrorRetry(
+          message: e.toString(),
+          onRetry: () => ref.invalidate(_ridesOverviewProvider),
+        ),
         data: (data) {
-          final recentActive = data['recent_active'] as List<Map<String, dynamic>>;
+          final recentActive =
+              data['recent_active'] as List<Map<String, dynamic>>;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -236,7 +259,8 @@ class _OverviewTab extends ConsumerWidget {
                   ),
                   _MetricCard(
                     label: 'Revenue Today',
-                    value: 'J\$${(data['revenue_today'] as double).toStringAsFixed(0)}',
+                    value:
+                        'J\$${(data['revenue_today'] as double).toStringAsFixed(0)}',
                     icon: Icons.attach_money_rounded,
                     color: const Color(0xFFF59E0B),
                   ),
@@ -246,7 +270,11 @@ class _OverviewTab extends ConsumerWidget {
               if (recentActive.isNotEmpty) ...[
                 const Text(
                   'Recent Active Rides',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF1E293B)),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1E293B),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 ...recentActive.map((ride) => _ActiveRideRow(ride: ride)),
@@ -254,7 +282,10 @@ class _OverviewTab extends ConsumerWidget {
                 const Center(
                   child: Padding(
                     padding: EdgeInsets.only(top: 24),
-                    child: Text('No active rides right now.', style: TextStyle(color: Colors.grey)),
+                    child: Text(
+                      'No active rides right now.',
+                      style: TextStyle(color: Colors.grey),
+                    ),
                   ),
                 ),
             ],
@@ -290,7 +321,11 @@ class _ActiveRideRow extends StatelessWidget {
                 color: _kPurple.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(Icons.directions_car, color: _kPurple, size: 18),
+              child: const Icon(
+                Icons.directions_car,
+                color: _kPurple,
+                size: 18,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -299,17 +334,32 @@ class _ActiveRideRow extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text('#$id', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                      Text(
+                        '#$id',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
                       const SizedBox(width: 8),
                       _StatusChip(status: status),
                       const Spacer(),
-                      Text(createdAt, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                      Text(
+                        createdAt,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 4),
                   Text(
                     '$pickup → $dest',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF475569),
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -387,7 +437,9 @@ class _AllRidesTabState extends ConsumerState<_AllRidesTab> {
           ),
           Expanded(
             child: async.when(
-              loading: () => const Center(child: CircularProgressIndicator(color: _kPurple)),
+              loading: () => const Center(
+                child: CircularProgressIndicator(color: _kPurple),
+              ),
               error: (e, _) => _ErrorRetry(
                 message: e.toString(),
                 onRetry: () => ref.invalidate(_allRidesProvider(query)),
@@ -397,13 +449,20 @@ class _AllRidesTabState extends ConsumerState<_AllRidesTab> {
                 final filtered = _filterStatus == 'active'
                     ? rides.where((r) {
                         final s = r['ride_status'] as String? ?? '';
-                        return !['completed', 'cancelled', 'failed'].contains(s);
+                        return ![
+                          'completed',
+                          'cancelled',
+                          'failed',
+                        ].contains(s);
                       }).toList()
                     : rides;
 
                 if (filtered.isEmpty) {
                   return const Center(
-                    child: Text('No rides found.', style: TextStyle(color: Colors.grey)),
+                    child: Text(
+                      'No rides found.',
+                      style: TextStyle(color: Colors.grey),
+                    ),
                   );
                 }
                 return ListView.separated(
@@ -416,7 +475,9 @@ class _AllRidesTabState extends ConsumerState<_AllRidesTab> {
                         padding: const EdgeInsets.only(top: 8),
                         child: OutlinedButton(
                           onPressed: () => setState(() => _loadedCount += 30),
-                          style: OutlinedButton.styleFrom(foregroundColor: _kPurple),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _kPurple,
+                          ),
                           child: const Text('Load more'),
                         ),
                       );
@@ -445,13 +506,18 @@ class _RideRow extends StatelessWidget {
   final Map<String, dynamic> ride;
   final bool expanded;
   final VoidCallback onTap;
-  const _RideRow({required this.ride, required this.expanded, required this.onTap});
+  const _RideRow({
+    required this.ride,
+    required this.expanded,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final id = (ride['id'] as String?)?.substring(0, 8) ?? '—';
     final status = ride['ride_status'] as String? ?? 'unknown';
-    final customerName = (ride['users'] as Map?)?['name'] as String? ?? 'Unknown';
+    final customerName =
+        (ride['users'] as Map?)?['name'] as String? ?? 'Unknown';
     final pickup = _truncate(ride['pickup_address'] as String? ?? '', 35);
     final createdAt = _formatDate(ride['created_at'] as String?);
 
@@ -468,11 +534,20 @@ class _RideRow extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Text('#$id', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                  Text(
+                    '#$id',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
                   const SizedBox(width: 8),
                   _StatusChip(status: status),
                   const Spacer(),
-                  Text(createdAt, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                  Text(
+                    createdAt,
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
                   const SizedBox(width: 4),
                   Icon(
                     expanded ? Icons.expand_less : Icons.expand_more,
@@ -490,17 +565,42 @@ class _RideRow extends StatelessWidget {
               ),
               if (expanded) ...[
                 const Divider(height: 16),
-                _DetailRow(label: 'Pickup', value: ride['pickup_address'] as String? ?? '—'),
-                _DetailRow(label: 'Destination', value: ride['destination_address'] as String? ?? '—'),
-                _DetailRow(label: 'Driver ID', value: _shortId(ride['driver_id'] as String?)),
-                _DetailRow(label: 'Fare', value: 'J\$${(((ride['final_fare'] ?? ride['estimated_fare']) as num?) ?? 0).toStringAsFixed(2)}'),
-                _DetailRow(label: 'Payment', value: ride['payment_status'] as String? ?? '—'),
+                _DetailRow(
+                  label: 'Pickup',
+                  value: ride['pickup_address'] as String? ?? '—',
+                ),
+                _DetailRow(
+                  label: 'Destination',
+                  value: ride['destination_address'] as String? ?? '—',
+                ),
+                _DetailRow(
+                  label: 'Driver ID',
+                  value: _shortId(ride['driver_id'] as String?),
+                ),
+                _DetailRow(
+                  label: 'Fare',
+                  value:
+                      'J\$${(((ride['final_fare'] ?? ride['estimated_fare']) as num?) ?? 0).toStringAsFixed(2)}',
+                ),
+                _DetailRow(
+                  label: 'Payment',
+                  value: ride['payment_status'] as String? ?? '—',
+                ),
                 if (ride['accepted_at'] != null)
-                  _DetailRow(label: 'Accepted', value: _formatDate(ride['accepted_at'] as String?)),
+                  _DetailRow(
+                    label: 'Accepted',
+                    value: _formatDate(ride['accepted_at'] as String?),
+                  ),
                 if (ride['completed_at'] != null)
-                  _DetailRow(label: 'Completed', value: _formatDate(ride['completed_at'] as String?)),
+                  _DetailRow(
+                    label: 'Completed',
+                    value: _formatDate(ride['completed_at'] as String?),
+                  ),
                 if (ride['cancelled_at'] != null)
-                  _DetailRow(label: 'Cancelled', value: _formatDate(ride['cancelled_at'] as String?)),
+                  _DetailRow(
+                    label: 'Cancelled',
+                    value: _formatDate(ride['cancelled_at'] as String?),
+                  ),
               ],
             ],
           ),
@@ -568,13 +668,19 @@ class _PricingTabState extends ConsumerState<_PricingTab> {
       ref.invalidate(_ridePricingProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pricing saved'), backgroundColor: _kPurple),
+          const SnackBar(
+            content: Text('Pricing saved'),
+            backgroundColor: _kPurple,
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Save failed: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('Save failed: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } finally {
@@ -586,7 +692,8 @@ class _PricingTabState extends ConsumerState<_PricingTab> {
   Widget build(BuildContext context) {
     final async = ref.watch(_ridePricingProvider);
     return async.when(
-      loading: () => const Center(child: CircularProgressIndicator(color: _kPurple)),
+      loading: () =>
+          const Center(child: CircularProgressIndicator(color: _kPurple)),
       error: (e, _) => _ErrorRetry(
         message: e.toString(),
         onRetry: () => ref.invalidate(_ridePricingProvider),
@@ -602,7 +709,11 @@ class _PricingTabState extends ConsumerState<_PricingTab> {
               children: [
                 const Text(
                   'Ride Pricing Configuration',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Color(0xFF1E293B)),
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1E293B),
+                  ),
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -615,19 +726,27 @@ class _PricingTabState extends ConsumerState<_PricingTab> {
                     padding: const EdgeInsets.only(bottom: 14),
                     child: TextFormField(
                       controller: _ctrl[field.$1],
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
                       decoration: InputDecoration(
                         labelText: field.$2,
                         prefixIcon: Icon(field.$3, color: _kPurple, size: 20),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                         focusedBorder: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(color: _kPurple, width: 2),
+                          borderSide: const BorderSide(
+                            color: _kPurple,
+                            width: 2,
+                          ),
                         ),
                       ),
                       validator: (v) {
                         if (v == null || v.isEmpty) return 'Required';
-                        if (double.tryParse(v) == null) return 'Enter a valid number';
+                        if (double.tryParse(v) == null)
+                          return 'Enter a valid number';
                         return null;
                       },
                     ),
@@ -642,15 +761,26 @@ class _PricingTabState extends ConsumerState<_PricingTab> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _kPurple,
                       foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                     child: _saving
                         ? const SizedBox(
                             height: 20,
                             width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              color: Colors.white,
+                            ),
                           )
-                        : const Text('Save Pricing', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                        : const Text(
+                            'Save Pricing',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
                   ),
                 ),
               ],
@@ -675,13 +805,13 @@ class _PromosTabState extends ConsumerState<_PromosTab> {
   bool _saving = false;
   bool _firstRideEnabled = true;
 
-  final _firstTitleCtrl    = TextEditingController();
+  final _firstTitleCtrl = TextEditingController();
   final _firstSubtitleCtrl = TextEditingController();
-  final _firstCodeCtrl     = TextEditingController();
-  final _firstCtaCtrl      = TextEditingController();
-  final _retTitleCtrl      = TextEditingController();
-  final _retSubtitleCtrl   = TextEditingController();
-  final _retCtaCtrl        = TextEditingController();
+  final _firstCodeCtrl = TextEditingController();
+  final _firstCtaCtrl = TextEditingController();
+  final _retTitleCtrl = TextEditingController();
+  final _retSubtitleCtrl = TextEditingController();
+  final _retCtaCtrl = TextEditingController();
 
   bool _initialized = false;
 
@@ -700,14 +830,14 @@ class _PromosTabState extends ConsumerState<_PromosTab> {
   void _init() {
     if (_initialized) return;
     _initialized = true;
-    _firstRideEnabled  = AppConstants.ridePromoFirstRideEnabled;
-    _firstTitleCtrl.text    = AppConstants.ridePromoFirstRideTitle;
+    _firstRideEnabled = AppConstants.ridePromoFirstRideEnabled;
+    _firstTitleCtrl.text = AppConstants.ridePromoFirstRideTitle;
     _firstSubtitleCtrl.text = AppConstants.ridePromoFirstRideSubtitle;
-    _firstCodeCtrl.text     = AppConstants.ridePromoFirstRideCode;
-    _firstCtaCtrl.text      = AppConstants.ridePromoFirstRideCta;
-    _retTitleCtrl.text      = AppConstants.ridePromoReturningTitle;
-    _retSubtitleCtrl.text   = AppConstants.ridePromoReturningSubtitle;
-    _retCtaCtrl.text        = AppConstants.ridePromoReturningCta;
+    _firstCodeCtrl.text = AppConstants.ridePromoFirstRideCode;
+    _firstCtaCtrl.text = AppConstants.ridePromoFirstRideCta;
+    _retTitleCtrl.text = AppConstants.ridePromoReturningTitle;
+    _retSubtitleCtrl.text = AppConstants.ridePromoReturningSubtitle;
+    _retCtaCtrl.text = AppConstants.ridePromoReturningCta;
   }
 
   Future<void> _save() async {
@@ -715,37 +845,43 @@ class _PromosTabState extends ConsumerState<_PromosTab> {
     try {
       final client = Supabase.instance.client;
       final updates = {
-        'ride_promo_first_ride_enabled':  _firstRideEnabled ? 'true' : 'false',
-        'ride_promo_first_ride_title':    _firstTitleCtrl.text.trim(),
+        'ride_promo_first_ride_enabled': _firstRideEnabled ? 'true' : 'false',
+        'ride_promo_first_ride_title': _firstTitleCtrl.text.trim(),
         'ride_promo_first_ride_subtitle': _firstSubtitleCtrl.text.trim(),
-        'ride_promo_first_ride_code':     _firstCodeCtrl.text.trim(),
-        'ride_promo_first_ride_cta':      _firstCtaCtrl.text.trim(),
-        'ride_promo_returning_title':     _retTitleCtrl.text.trim(),
-        'ride_promo_returning_subtitle':  _retSubtitleCtrl.text.trim(),
-        'ride_promo_returning_cta':       _retCtaCtrl.text.trim(),
+        'ride_promo_first_ride_code': _firstCodeCtrl.text.trim(),
+        'ride_promo_first_ride_cta': _firstCtaCtrl.text.trim(),
+        'ride_promo_returning_title': _retTitleCtrl.text.trim(),
+        'ride_promo_returning_subtitle': _retSubtitleCtrl.text.trim(),
+        'ride_promo_returning_cta': _retCtaCtrl.text.trim(),
       };
 
       for (final entry in updates.entries) {
         if (entry.value.isEmpty) continue;
         await client
             .from('app_config')
-            .update({'value': entry.value, 'updated_at': DateTime.now().toIso8601String()})
+            .update({
+              'value': entry.value,
+              'updated_at': DateTime.now().toIso8601String(),
+            })
             .eq('key', entry.key);
       }
 
       // Update in-memory constants immediately
-      AppConstants.ridePromoFirstRideEnabled  = _firstRideEnabled;
-      AppConstants.ridePromoFirstRideTitle    = _firstTitleCtrl.text.trim();
+      AppConstants.ridePromoFirstRideEnabled = _firstRideEnabled;
+      AppConstants.ridePromoFirstRideTitle = _firstTitleCtrl.text.trim();
       AppConstants.ridePromoFirstRideSubtitle = _firstSubtitleCtrl.text.trim();
-      AppConstants.ridePromoFirstRideCode     = _firstCodeCtrl.text.trim();
-      AppConstants.ridePromoFirstRideCta      = _firstCtaCtrl.text.trim();
-      AppConstants.ridePromoReturningTitle    = _retTitleCtrl.text.trim();
+      AppConstants.ridePromoFirstRideCode = _firstCodeCtrl.text.trim();
+      AppConstants.ridePromoFirstRideCta = _firstCtaCtrl.text.trim();
+      AppConstants.ridePromoReturningTitle = _retTitleCtrl.text.trim();
       AppConstants.ridePromoReturningSubtitle = _retSubtitleCtrl.text.trim();
-      AppConstants.ridePromoReturningCta      = _retCtaCtrl.text.trim();
+      AppConstants.ridePromoReturningCta = _retCtaCtrl.text.trim();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Promo banners saved'), backgroundColor: _kPurple),
+          const SnackBar(
+            content: Text('Promo banners saved'),
+            backgroundColor: _kPurple,
+          ),
         );
       }
     } catch (e) {
@@ -777,17 +913,23 @@ class _PromosTabState extends ConsumerState<_PromosTab> {
           onChanged: (v) => setState(() => _firstRideEnabled = v),
           title: const Text('Enable first-ride promo'),
           subtitle: Text(
-            _firstRideEnabled ? 'Banner is visible to new customers' : 'Banner is hidden',
+            _firstRideEnabled
+                ? 'Banner is visible to new customers'
+                : 'Banner is hidden',
             style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
           ),
           contentPadding: EdgeInsets.zero,
         ),
         if (_firstRideEnabled) ...[
           const SizedBox(height: 8),
-          _field(_firstTitleCtrl,    'Title',    Icons.title),
+          _field(_firstTitleCtrl, 'Title', Icons.title),
           _field(_firstSubtitleCtrl, 'Subtitle', Icons.subtitles_outlined),
-          _field(_firstCodeCtrl,     'Promo Code (shown on banner)', Icons.local_offer_outlined),
-          _field(_firstCtaCtrl,      'Button Text', Icons.touch_app_outlined),
+          _field(
+            _firstCodeCtrl,
+            'Promo Code (shown on banner)',
+            Icons.local_offer_outlined,
+          ),
+          _field(_firstCtaCtrl, 'Button Text', Icons.touch_app_outlined),
         ],
 
         const SizedBox(height: 24),
@@ -799,9 +941,9 @@ class _PromosTabState extends ConsumerState<_PromosTab> {
           subtitle: 'Shown to customers who have already completed a ride',
         ),
         const SizedBox(height: 12),
-        _field(_retTitleCtrl,    'Title',       Icons.title),
-        _field(_retSubtitleCtrl, 'Subtitle',    Icons.subtitles_outlined),
-        _field(_retCtaCtrl,      'Button Text', Icons.touch_app_outlined),
+        _field(_retTitleCtrl, 'Title', Icons.title),
+        _field(_retSubtitleCtrl, 'Subtitle', Icons.subtitles_outlined),
+        _field(_retCtaCtrl, 'Button Text', Icons.touch_app_outlined),
 
         const SizedBox(height: 24),
         SizedBox(
@@ -812,21 +954,34 @@ class _PromosTabState extends ConsumerState<_PromosTab> {
             style: ElevatedButton.styleFrom(
               backgroundColor: _kPurple,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
             child: _saving
                 ? const SizedBox(
-                    height: 20, width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
                   )
-                : const Text('Save Banners', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                : const Text(
+                    'Save Banners',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
           ),
         ),
       ],
     );
   }
 
-  Widget _sectionHeader({required IconData icon, required String title, required String subtitle}) {
+  Widget _sectionHeader({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+  }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -836,9 +991,18 @@ class _PromosTabState extends ConsumerState<_PromosTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 15,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(subtitle, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+              Text(
+                subtitle,
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              ),
             ],
           ),
         ),
@@ -869,7 +1033,12 @@ class _MetricCard extends StatelessWidget {
   final String value;
   final IconData icon;
   final Color color;
-  const _MetricCard({required this.label, required this.value, required this.icon, required this.color});
+  const _MetricCard({
+    required this.label,
+    required this.value,
+    required this.icon,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -885,15 +1054,22 @@ class _MetricCard extends StatelessWidget {
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(value,
-                  maxLines: 1,
-                  style: TextStyle(
-                      fontSize: 22, fontWeight: FontWeight.w800, color: color)),
-            ),
-            Text(label,
+              child: Text(
+                value,
                 maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+            ),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.grey),
+            ),
           ],
         ),
       ),
@@ -931,7 +1107,11 @@ class _StatusChip extends StatelessWidget {
       ),
       child: Text(
         status,
-        style: TextStyle(color: _color, fontSize: 10, fontWeight: FontWeight.w700),
+        style: TextStyle(
+          color: _color,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }
@@ -951,10 +1131,20 @@ class _DetailRow extends StatelessWidget {
         children: [
           SizedBox(
             width: 90,
-            child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey, fontWeight: FontWeight.w500)),
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Colors.grey,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
           ),
           Expanded(
-            child: Text(value, style: const TextStyle(fontSize: 12, color: Color(0xFF1E293B))),
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF1E293B)),
+            ),
           ),
         ],
       ),
@@ -977,11 +1167,18 @@ class _ErrorRetry extends StatelessWidget {
           children: [
             const Icon(Icons.error_outline, size: 48, color: Colors.red),
             const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.grey),
+            ),
             const SizedBox(height: 16),
             ElevatedButton(
               onPressed: onRetry,
-              style: ElevatedButton.styleFrom(backgroundColor: _kPurple, foregroundColor: Colors.white),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _kPurple,
+                foregroundColor: Colors.white,
+              ),
               child: const Text('Retry'),
             ),
           ],
@@ -993,7 +1190,8 @@ class _ErrorRetry extends StatelessWidget {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-String _truncate(String s, int max) => s.length > max ? '${s.substring(0, max)}…' : s;
+String _truncate(String s, int max) =>
+    s.length > max ? '${s.substring(0, max)}…' : s;
 
 String _shortId(String? id) {
   if (id == null) return '—';
@@ -1018,13 +1216,245 @@ String _formatDate(String? iso) {
   if (iso == null) return '—';
   try {
     final dt = toJamaicaOf(DateTime.parse(iso));
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-                    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
     final h = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
     final m = dt.minute.toString().padLeft(2, '0');
     final ampm = dt.hour >= 12 ? 'PM' : 'AM';
     return '${months[dt.month - 1]} ${dt.day} · $h:$m $ampm';
   } catch (_) {
     return '—';
+  }
+}
+
+// ── Tab 5: Launch (the new bidding-rides control surface) ─────────────────────
+// Master switch, per-area/type flags, 2nd-admin fare-rule approval. All actions
+// go through is_admin()-gated SECURITY DEFINER RPCs (migration rides_09_admin).
+
+final _ridesLaunchProvider = FutureProvider.autoDispose<Map<String, dynamic>>((
+  ref,
+) async {
+  final res = await Supabase.instance.client.rpc('admin_rides_overview');
+  return Map<String, dynamic>.from(res as Map);
+});
+
+class _LaunchTab extends ConsumerWidget {
+  const _LaunchTab();
+
+  Future<void> _call(
+    BuildContext ctx,
+    WidgetRef ref,
+    String fn,
+    Map<String, dynamic> args,
+    String ok,
+  ) async {
+    try {
+      await Supabase.instance.client.rpc(fn, params: args);
+      ref.invalidate(_ridesLaunchProvider);
+      if (ctx.mounted) {
+        ScaffoldMessenger.of(
+          ctx,
+        ).showSnackBar(SnackBar(content: Text(ok), backgroundColor: _kPurple));
+      }
+    } catch (e) {
+      final msg = e.toString().replaceFirst(RegExp(r'^.*?: '), '');
+      if (ctx.mounted) {
+        ScaffoldMessenger.of(ctx).showSnackBar(
+          SnackBar(content: Text('Failed: $msg'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(_ridesLaunchProvider);
+    return RefreshIndicator(
+      color: _kPurple,
+      onRefresh: () async => ref.invalidate(_ridesLaunchProvider),
+      child: async.when(
+        loading: () =>
+            const Center(child: CircularProgressIndicator(color: _kPurple)),
+        error: (e, _) => _ErrorRetry(
+          message: e.toString(),
+          onRetry: () => ref.invalidate(_ridesLaunchProvider),
+        ),
+        data: (data) {
+          final serviceOn = '${data['service_enabled']}' == 'true';
+          final flags = (data['area_flags'] as List? ?? [])
+              .cast<Map<String, dynamic>>();
+          final rules = (data['fare_rules'] as List? ?? [])
+              .cast<Map<String, dynamic>>();
+          final pendingDocs = data['pending_docs'] ?? 0;
+          final pendingProfiles = data['pending_taxi_profiles'] ?? 0;
+
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              // Master switch
+              Card(
+                color: serviceOn ? const Color(0xFFE7F0FF) : Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: SwitchListTile(
+                  value: serviceOn,
+                  activeThumbColor: _kPurple,
+                  title: const Text(
+                    'Rides service',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    serviceOn
+                        ? 'LIVE — passengers can book where an area is enabled'
+                        : 'Off — the whole rides product is hidden',
+                  ),
+                  onChanged: (v) => _call(
+                    context,
+                    ref,
+                    'admin_set_ride_service_enabled',
+                    {'p_on': v},
+                    v ? 'Rides service enabled' : 'Rides service disabled',
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (pendingDocs != 0 || pendingProfiles != 0)
+                Card(
+                  color: const Color(0xFFFFF4E5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.badge_outlined,
+                      color: Color(0xFFB54708),
+                    ),
+                    title: Text(
+                      '$pendingDocs document(s), $pendingProfiles driver(s) awaiting review',
+                    ),
+                    subtitle: const Text(
+                      'Review in the Driver Approvals screen',
+                    ),
+                  ),
+                ),
+
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
+                child: Text(
+                  'Areas',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+              ...flags.map(
+                (f) => Card(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: SwitchListTile(
+                    value: f['enabled'] == true,
+                    activeThumbColor: _kPurple,
+                    dense: true,
+                    title: Text('${f['area_id']} · ${f['ride_type']}'),
+                    subtitle: Text(
+                      f['cash_enabled'] == true ? 'cash + card' : 'card only',
+                    ),
+                    onChanged: (v) =>
+                        _call(context, ref, 'admin_set_ride_area_flag', {
+                          'p_area': f['area_id'],
+                          'p_ride_type': f['ride_type'],
+                          'p_enabled': v,
+                          'p_cash': f['cash_enabled'],
+                        }, 'Area updated'),
+                  ),
+                ),
+              ),
+
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 16, 4, 8),
+                child: Text(
+                  'Fare rules',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+              ),
+              ...rules.map((r) {
+                final active = r['is_active'] == true;
+                final floorSet = r['floor_percent'] != null;
+                return Card(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: ListTile(
+                    title: Text(
+                      '${r['area_id']} · ${r['vehicle_class']}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      'base ${AppConstants.currencySymbol}${((r['base_cents'] ?? 0) / 100).toStringAsFixed(0)} · '
+                      '${AppConstants.currencySymbol}${((r['per_km_cents'] ?? 0) / 100).toStringAsFixed(0)}/km · '
+                      'floor ${r['floor_percent'] ?? '—'}%',
+                    ),
+                    trailing: active
+                        ? Chip(
+                            label: const Text(
+                              'ACTIVE',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                              ),
+                            ),
+                            backgroundColor: const Color(0xFF12B76A),
+                            visualDensity: VisualDensity.compact,
+                          )
+                        : TextButton(
+                            onPressed: floorSet
+                                ? () => _call(
+                                    context,
+                                    ref,
+                                    'admin_approve_fare_rule',
+                                    {'p_rule_id': r['id']},
+                                    'Fare rule activated',
+                                  )
+                                : null,
+                            child: Text(floorSet ? 'Approve' : 'No floor'),
+                          ),
+                    onLongPress: active
+                        ? () => _call(
+                            context,
+                            ref,
+                            'admin_deactivate_fare_rule',
+                            {'p_rule_id': r['id']},
+                            'Deactivated',
+                          )
+                        : null,
+                  ),
+                );
+              }),
+              const SizedBox(height: 8),
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text(
+                  'Approval needs a second admin — the admin who created a rule cannot approve it. '
+                  'Long-press an active rule to deactivate.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }

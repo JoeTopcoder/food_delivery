@@ -90,23 +90,23 @@ class _SosSheetContent extends StatelessWidget {
           // Emergency number
           _SosOption(
             icon: Icons.call_rounded,
-            label: 'Call Emergency (911)',
-            subtitle: 'Police / Fire / Ambulance',
+            label: 'Call Police (119)',
+            subtitle: 'Jamaica Constabulary Force',
             color: Colors.red,
-            onTap: () => _makeCall('911'),
+            onTap: () => _makeCall('119'),
           ),
           const SizedBox(height: 10),
           _SosOption(
-            icon: Icons.local_police_rounded,
-            label: 'Call Police (911)',
-            subtitle: 'Royal Cayman Islands Police Service',
+            icon: Icons.local_hospital_rounded,
+            label: 'Call Fire / Ambulance (110)',
+            subtitle: 'Jamaica Fire Brigade',
             color: const Color(0xFF1E40AF),
-            onTap: () => _makeCall('911'),
+            onTap: () => _makeCall('110'),
           ),
           const SizedBox(height: 10),
           _SosOption(
             icon: Icons.support_agent_rounded,
-            label: 'Contact FoodHub Support',
+            label: 'Contact HotBite Support',
             subtitle: 'Report an issue with your delivery',
             color: AppTheme.primaryColor,
             onTap: () {

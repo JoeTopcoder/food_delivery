@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_icons.dart';
@@ -46,15 +48,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late Airport _home = _original.homeAirport;
   late String? _avatar = _original.avatarUrl;
   bool _checked = false;
-
-  /// Portraits a new photo is taken from — the preview build has no camera.
-  static const List<String> _portraits = [
-    'https://i.pravatar.cc/300?img=15',
-    'https://i.pravatar.cc/300?img=33',
-    'https://i.pravatar.cc/300?img=51',
-    'https://i.pravatar.cc/300?img=12',
-  ];
-  int _portrait = 0;
 
   static final RegExp _emailShape = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$');
 
@@ -133,24 +126,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     if (picked != null) setState(() => _home = picked);
   }
 
+  bool _uploading = false;
+
   void _changePhoto() {
-    void act(BuildContext sheet, String message, String? avatar) {
-      Navigator.of(sheet).pop();
-      setState(() => _avatar = avatar);
-      showProfileToast(
-        context,
-        message,
-        icon: AppIcons.gallery,
-        aboveBar: true,
-      );
-    }
-
-    String nextPortrait() {
-      String url = _portraits[_portrait++ % _portraits.length];
-      if (url == _avatar) url = _portraits[_portrait++ % _portraits.length];
-      return url;
-    }
-
     showAppSheet<void>(
       context,
       title: 'Profile photo',
@@ -162,20 +140,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               SheetAction(
                 icon: AppIcons.camera,
                 label: 'Take a photo',
-                onTap: () => act(
-                  sheet,
-                  'New photo ready — save to keep it',
-                  nextPortrait(),
-                ),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  _pickAndUpload(ImageSource.camera);
+                },
               ),
               SheetAction(
                 icon: AppIcons.gallery,
                 label: 'Choose from library',
-                onTap: () => act(
-                  sheet,
-                  'Photo chosen — save to keep it',
-                  nextPortrait(),
-                ),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  _pickAndUpload(ImageSource.gallery);
+                },
               ),
               if (_avatar != null)
                 SheetAction(
@@ -183,14 +159,87 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   label: 'Remove photo',
                   subtitle: 'Your initials show instead',
                   danger: true,
-                  onTap: () =>
-                      act(sheet, 'Photo removed — save to keep it', null),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    setState(() => _avatar = null);
+                    showProfileToast(
+                      context,
+                      'Photo removed — save to keep it',
+                      icon: AppIcons.gallery,
+                      aboveBar: true,
+                    );
+                  },
                 ),
             ],
           ),
         ),
       ],
     );
+  }
+
+  /// Picks a photo from the camera or gallery, uploads it to Supabase storage,
+  /// and points the avatar at the uploaded image's public URL. Nothing is
+  /// persisted to the profile until the user taps Save.
+  Future<void> _pickAndUpload(ImageSource source) async {
+    if (_uploading) return;
+    try {
+      final XFile? picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 80,
+      );
+      if (picked == null) return;
+
+      final String? userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId == null) {
+        if (mounted) {
+          showProfileToast(context, 'Sign in to change your photo',
+              aboveBar: true);
+        }
+        return;
+      }
+
+      setState(() => _uploading = true);
+      if (mounted) {
+        showProfileToast(context, 'Uploading photo…',
+            icon: AppIcons.gallery, aboveBar: true);
+      }
+
+      final Uint8List bytes = await picked.readAsBytes();
+      // Unique name per upload — upsert:false avoids the storage 403 RLS error.
+      final String fileName =
+          'profile-photos/$userId-${DateTime.now().millisecondsSinceEpoch}.jpg';
+
+      await Supabase.instance.client.storage.from('profile-photos').uploadBinary(
+            fileName,
+            bytes,
+            fileOptions: const FileOptions(
+              contentType: 'image/jpeg',
+              upsert: false,
+            ),
+          );
+
+      final String publicUrl = Supabase.instance.client.storage
+          .from('profile-photos')
+          .getPublicUrl(fileName);
+
+      if (!mounted) return;
+      setState(() => _avatar = publicUrl);
+      showProfileToast(
+        context,
+        'Photo ready — save to keep it',
+        icon: AppIcons.gallery,
+        aboveBar: true,
+      );
+    } catch (_) {
+      if (mounted) {
+        showProfileToast(context, "Couldn't upload that photo — try again",
+            aboveBar: true);
+      }
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
   }
 
   @override

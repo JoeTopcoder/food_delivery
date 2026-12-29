@@ -14,14 +14,318 @@ import '../../../services/driver/delivery_fee_service.dart';
 import '../../../utils/app_theme.dart';
 import '../../../utils/context_extensions.dart';
 
+/// One editable line in a pharmacy cart (OTC / no-prescription products).
+class PharmacyCartLine {
+  final String productId;
+  final String name;
+  final int unitCents;
+  int qty;
+  final Map<String, dynamic> raw;
+  PharmacyCartLine({
+    required this.productId,
+    required this.name,
+    required this.unitCents,
+    required this.qty,
+    required this.raw,
+  });
+  int get lineCents => unitCents * qty;
+}
+
+/// Drives [CartScreen] in "pharmacy mode": the same cart UX (adjust quantities,
+/// running subtotal, proceed to checkout) for OTC products. [onCheckout] is
+/// handed the final lines and returns true once the order is paid.
+class PharmacyCartArgs {
+  final String storeName;
+  final List<PharmacyCartLine> items;
+  /// Distance-based delivery fee (cents) for the customer's current address.
+  /// The service fee is derived live from (subtotal + delivery) with the same
+  /// formula the food checkout uses, so it tracks quantity changes in the cart.
+  final int deliveryCents;
+  final Future<bool> Function(List<PharmacyCartLine> items) onCheckout;
+  /// Called whenever a line quantity changes in the cart, so the persistent OTC
+  /// cart stays in sync even if the customer backs out without checking out.
+  final void Function(String productId, int qty)? onQtyChanged;
+  const PharmacyCartArgs({
+    required this.storeName,
+    required this.items,
+    required this.deliveryCents,
+    required this.onCheckout,
+    this.onQtyChanged,
+  });
+}
+
 class CartScreen extends ConsumerStatefulWidget {
-  const CartScreen({super.key});
+  const CartScreen({super.key, this.pharmacy});
+
+  /// When non-null the screen renders the pharmacy OTC cart instead of the food
+  /// cart. The food path is untouched when this is null.
+  final PharmacyCartArgs? pharmacy;
 
   @override
   ConsumerState<CartScreen> createState() => _CartScreenState();
 }
 
 class _CartScreenState extends ConsumerState<CartScreen> {
+  // Pharmacy mode: a local, editable copy of the OTC lines.
+  List<PharmacyCartLine> _pcItems = [];
+  bool _pcBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.pharmacy != null) {
+      _pcItems = widget.pharmacy!.items
+          .map((e) => PharmacyCartLine(
+                productId: e.productId,
+                name: e.name,
+                unitCents: e.unitCents,
+                qty: e.qty,
+                raw: e.raw,
+              ))
+          .toList();
+    }
+  }
+
+  String _pcMoney(int cents) =>
+      '${AppConstants.currencySymbol}${(cents / 100).toStringAsFixed(2)}';
+
+  int get _pcSubtotal =>
+      _pcItems.fold(0, (s, e) => s + e.lineCents);
+
+  void _pcSetQty(PharmacyCartLine line, int delta) {
+    setState(() {
+      line.qty += delta;
+      if (line.qty <= 0) _pcItems.remove(line);
+    });
+    widget.pharmacy?.onQtyChanged?.call(line.productId, line.qty <= 0 ? 0 : line.qty);
+  }
+
+  Future<void> _pcCheckout(PharmacyCartArgs args) async {
+    final items = _pcItems.where((e) => e.qty > 0).toList();
+    if (items.isEmpty) return;
+    setState(() => _pcBusy = true);
+    try {
+      final paid = await args.onCheckout(items);
+      if (mounted && paid) Navigator.pop(context, true);
+    } finally {
+      if (mounted) setState(() => _pcBusy = false);
+    }
+  }
+
+  Widget _buildPharmacyCart(BuildContext context, PharmacyCartArgs args) {
+    final scheme = Theme.of(context).colorScheme;
+    final empty = _pcItems.isEmpty;
+    return Scaffold(
+      appBar: AppBar(
+        elevation: 0,
+        title: Text('Cart',
+            style: TextStyle(
+                color: scheme.onSurface, fontWeight: FontWeight.w700)),
+      ),
+      body: empty
+          ? Center(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.shopping_cart_outlined,
+                      size: 80, color: Colors.grey[600]),
+                  const SizedBox(height: 16),
+                  Text('Your cart is empty',
+                      style: TextStyle(
+                          fontSize: Responsive.headingMedium(context),
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurfaceVariant)),
+                  const SizedBox(height: 24),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primaryColor,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 32, vertical: 12)),
+                    child: const Text('Continue Shopping',
+                        style: TextStyle(color: Colors.white)),
+                  ),
+                ],
+              ),
+            )
+          : ListView(
+              padding: EdgeInsets.fromLTRB(
+                Responsive.horizontalPadding(context),
+                Responsive.spacingSmall(context),
+                Responsive.horizontalPadding(context),
+                Responsive.spacingSmall(context),
+              ),
+              children: [
+                Text(args.storeName,
+                    style: TextStyle(
+                        fontSize: Responsive.headingSmall(context),
+                        fontWeight: FontWeight.w800,
+                        color: scheme.onSurface)),
+                const SizedBox(height: 10),
+                for (final line in _pcItems) _pcRow(line, scheme),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).cardColor,
+                    borderRadius: BorderRadius.circular(
+                        Responsive.cardRadius(context)),
+                    border: Border.all(color: scheme.outlineVariant, width: 0.5),
+                  ),
+                  child: Builder(builder: (_) {
+                    final service = _pcServiceCents(args.deliveryCents);
+                    return Column(children: [
+                      _pcSummaryRow('Subtotal', _pcSubtotal, scheme),
+                      const SizedBox(height: 4),
+                      _pcSummaryRow('Delivery', args.deliveryCents, scheme),
+                      const SizedBox(height: 4),
+                      _pcSummaryRow('Service Fee', service, scheme),
+                      Divider(height: 18, color: scheme.outlineVariant),
+                      _pcSummaryRow('Total',
+                          _pcSubtotal + args.deliveryCents + service, scheme,
+                          bold: true),
+                    ]);
+                  }),
+                ),
+              ],
+            ),
+      bottomNavigationBar: empty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: EdgeInsets.all(Responsive.horizontalPadding(context)),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: _pcBusy ? null : () => _pcCheckout(args),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryColor,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      elevation: 0,
+                    ),
+                    child: _pcBusy
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2.2, color: Colors.white))
+                        : Text(
+                            'Proceed to Checkout · ${_pcMoney(_pcSubtotal + args.deliveryCents + _pcServiceCents(args.deliveryCents))}',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 16)),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
+  /// Service fee (cents) on (subtotal + delivery), same formula as the food
+  /// checkout — mirrors the server's pharmacy_otc_service_cents exactly.
+  int _pcServiceCents(int deliveryCents) {
+    final fee = AppConstants.calculateServiceFee(
+      _pcSubtotal / 100.0,
+      otherCharges: deliveryCents / 100.0,
+    );
+    return (fee * 100).round();
+  }
+
+  Widget _pcSummaryRow(String label, int cents, ColorScheme scheme,
+      {bool bold = false}) {
+    final size = bold
+        ? Responsive.headingSmall(context)
+        : Responsive.bodyText(context);
+    return Row(children: [
+      Expanded(
+        child: Text(label,
+            style: TextStyle(
+                fontSize: size,
+                fontWeight: bold ? FontWeight.w800 : FontWeight.w400,
+                color: bold ? scheme.onSurface : scheme.onSurfaceVariant)),
+      ),
+      Text(_pcMoney(cents),
+          style: TextStyle(
+              fontSize: size,
+              fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
+              color: scheme.onSurface)),
+    ]);
+  }
+
+  Widget _pcRow(PharmacyCartLine line, ColorScheme scheme) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(Responsive.cardRadius(context)),
+        border: Border.all(color: scheme.outlineVariant, width: 0.5),
+      ),
+      child: Row(children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: AppTheme.primaryColor.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(Icons.medication_rounded,
+              color: AppTheme.primaryColor, size: 22),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(line.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: Responsive.bodyText(context),
+                      color: scheme.onSurface)),
+              const SizedBox(height: 2),
+              Text(_pcMoney(line.unitCents),
+                  style: TextStyle(
+                      fontSize: Responsive.smallText(context),
+                      color: scheme.onSurfaceVariant)),
+            ],
+          ),
+        ),
+        Row(children: [
+          _pcQtyBtn(Icons.remove_rounded, () => _pcSetQty(line, -1)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text('${line.qty}',
+                style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: Responsive.bodyText(context),
+                    color: scheme.onSurface)),
+          ),
+          _pcQtyBtn(Icons.add_rounded, () => _pcSetQty(line, 1)),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _pcQtyBtn(IconData icon, VoidCallback onTap) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        width: 30,
+        height: 30,
+        decoration: BoxDecoration(
+          color: AppTheme.primaryColor,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Icon(icon, color: Colors.white, size: 18),
+      ),
+    );
+  }
+
   String? _buildCustomizationSummary(CartItem cartItem) {
     final parts = <String>[];
     // Skip any option/side whose text is already part of the item name, so a
@@ -45,6 +349,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.pharmacy != null) {
+      return _buildPharmacyCart(context, widget.pharmacy!);
+    }
     final scheme = Theme.of(context).colorScheme;
     final cartItems = ref.watch(cartProvider);
     final subtotal = ref.watch(cartSubtotalProvider);

@@ -2,15 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../config/app_constants.dart';
 import '../../../../providers/auth_user/address_provider.dart';
-import '../../../../providers/auth_user/auth_provider.dart';
-import '../../../../providers/money/wallet_provider.dart';
-import '../../../../models/user/address_model.dart';
-import '../../../../utils/app_theme.dart';
+import '../../../../providers/money/payment_provider.dart';
 import '../../../../utils/app_feedback_widgets.dart';
 import '../../../../utils/friendly_error.dart';
 import '../../models/pharmacy_models.dart';
 import '../../providers/pharmacy_providers.dart';
 import 'pharmacy_ui.dart';
+import 'pharmacy_order_success_screen.dart';
+import '../../../../screens/customer/ordering/checkout_screen.dart';
 
 String pharmacyMoney(int cents) =>
     '${AppConstants.currencySymbol}${(cents / 100).toStringAsFixed(0)}';
@@ -247,19 +246,91 @@ class _OrderCard extends ConsumerStatefulWidget {
 }
 
 class _OrderCardState extends ConsumerState<_OrderCard> {
-  bool _busy = false;
+  final bool _busy = false;
 
   Future<void> _pay() async {
-    setState(() => _busy = true);
-    try {
-      await ref.read(pharmacyServiceProvider).paySandbox(widget.order.id);
-      if (mounted) AppSnackbar.success(context, 'Payment confirmed');
-      ref.invalidate(myPharmacyOrdersProvider);
-    } catch (e) {
-      if (mounted) AppSnackbar.error(context, friendlyError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    // Route an already-created, unpaid order through the REAL checkout screen
+    // (pharmacy mode) instead of popping Stripe directly: delivery address +
+    // zone guard, schedule, saved-card/wallet, then charge + mark paid.
+    final o = widget.order;
+    final paid = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CheckoutScreen(
+          pharmacy: PharmacyCheckoutArgs(
+            storeName: o.referenceNo,
+            // The order total already bundles delivery + service; show it as a
+            // single line so the summary total matches exactly.
+            items: [
+              PharmacyCheckoutLine(
+                  name: 'Order ${o.referenceNo}', qty: 1, cents: o.totalCents),
+            ],
+            subtotalCents: o.totalCents,
+            deliveryCents: 0,
+            serviceCents: 0,
+            onPay: (sel) async {
+              final svc = ref.read(pharmacyServiceProvider);
+              if (sel.paymentMethod == 'stripe') {
+                final pmId = sel.card?.stripePaymentMethodId;
+                if (pmId == null || pmId.isEmpty) return false;
+                await ref.read(paymentServiceProvider).payOrderWithSavedCardCvc(
+                      orderId:
+                          'pharmacy_${DateTime.now().millisecondsSinceEpoch}',
+                      jmdAmount: o.totalCents / 100.0,
+                      paymentMethodId: pmId,
+                      type: 'pharmacy',
+                    );
+              }
+              await svc.paySandbox(o.id);
+              ref.invalidate(myPharmacyOrdersProvider);
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    if (paid == true && mounted) {
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => PharmacyOrderSuccessScreen(
+            referenceNo: o.referenceNo,
+            totalCents: o.totalCents,
+          ),
+        ),
+      );
     }
+  }
+
+  Widget _deliveryCode(String orderId) {
+    final async = ref.watch(customerDeliveryCodeProvider(orderId));
+    final code = async.asData?.value['delivery_pin']?.toString();
+    if (code == null || code.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+        decoration: BoxDecoration(
+          color: Pharm.green.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Pharm.green.withValues(alpha: 0.35)),
+        ),
+        child: Column(children: [
+          const Text('Your delivery code',
+              style: TextStyle(fontSize: 12.5, color: Pharm.muted)),
+          const SizedBox(height: 6),
+          Text(code,
+              style: const TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 6,
+                  color: Pharm.green)),
+          const SizedBox(height: 4),
+          const Text('Give this to your driver at the door to receive your order.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.5, color: Pharm.muted)),
+        ]),
+      ),
+    );
   }
 
   @override
@@ -286,6 +357,13 @@ class _OrderCardState extends ConsumerState<_OrderCard> {
             const SizedBox(width: 8),
             _Pill(label: paid ? 'Paid' : 'Payment due', highlight: paid),
           ]),
+          if (const {
+            'driver_assigned',
+            'ready_for_pickup',
+            'picked_up',
+            'in_transit',
+          }.contains(o.status))
+            _deliveryCode(o.id),
           if (o.needsPayment) ...[
             const SizedBox(height: 14),
             PharmPrimaryButton(
@@ -516,69 +594,13 @@ class QuoteReviewScreen extends ApprovePayScreen {
 
 class _ApprovePayScreenState extends ConsumerState<ApprovePayScreen> {
   bool _busy = false;
-  int _method = 0; // 0 card, 1 wallet
-  bool _agree = false;
-  bool _addressConfirmed = false;
-  bool _scheduled = false;
-  final _notesCtrl = TextEditingController();
-
-  @override
-  void dispose() {
-    _notesCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _approveAndPay(Quote q) async {
-    setState(() => _busy = true);
-    try {
-      final svc = ref.read(pharmacyServiceProvider);
-      final order = await svc.acceptQuote(q.id);
-      await svc.paySandbox(order.id);
-      ref.invalidate(myPharmacyOrdersProvider);
-      ref.invalidate(myPrescriptionsProvider);
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: Pharm.card,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-          title: Row(children: const [
-            Icon(Icons.check_circle_rounded, color: Pharm.green, size: 28),
-            SizedBox(width: 10),
-            Text('Paid', style: TextStyle(fontWeight: FontWeight.w900, color: Pharm.ink)),
-          ]),
-          content: Text(
-            'Order ${order.referenceNo} is paid. The pharmacy will pack and seal '
-            'it, then a driver brings it with a handover code.',
-            style: const TextStyle(color: Pharm.muted, height: 1.35),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Done',
-                  style: TextStyle(fontWeight: FontWeight.w800, color: Pharm.rust, fontSize: 16)),
-            ),
-          ],
-        ),
-      );
-      if (mounted) {
-        Navigator.pop(context); // approve screen
-        Navigator.pop(context); // timeline
-      }
-    } catch (e) {
-      if (mounted) AppSnackbar.error(context, friendlyError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
 
   Future<void> _decline(Quote q) async {
     setState(() => _busy = true);
     try {
       await ref.read(pharmacyServiceProvider).declineQuote(q.id);
       if (mounted) {
-        AppSnackbar.info(context, 'Declined — no charge');
+        AppSnackbar.info(context, 'Declined \u2014 no charge');
         Navigator.pop(context);
       }
     } catch (e) {
@@ -586,6 +608,127 @@ class _ApprovePayScreenState extends ConsumerState<ApprovePayScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  // Launch the REAL food checkout screen (pharmacy mode) for the approved quote:
+  // delivery address + zone guard, schedule, saved-card/wallet, Pay bar. The
+  // charge + accept_pharmacy_quote happen inside onPay.
+  Future<void> _openCheckout(Quote q) async {
+    final svc = ref.read(pharmacyServiceProvider);
+    // Medication price is the pharmacist's; delivery + service are computed the
+    // same way as food/OTC (distance-based delivery + service formula), not flat.
+    final subtotal = q.patientCents;
+    final addr0 = ref.read(selectedAddressProvider);
+    int delivery = q.deliveryCents;
+    int service = q.serviceFeeCents + q.taxCents;
+    try {
+      final fq = await svc.quoteFeeQuote(
+        quoteId: q.id,
+        deliveryLat: addr0?.latitude,
+        deliveryLng: addr0?.longitude,
+      );
+      delivery = fq.deliveryCents;
+      service = fq.serviceFeeCents;
+    } catch (_) {/* keep quote fallback */}
+    if (!mounted) return;
+    final lines = q.items
+        .map((it) => PharmacyCheckoutLine(
+              name: [
+                it.medicationName,
+                if (it.strength != null && it.strength!.isNotEmpty) it.strength!,
+              ].join(' '),
+              qty: it.qty,
+              cents: it.unitPriceCents,
+            ))
+        .toList();
+
+    PharmacyOrder? placed;
+    final paid = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => CheckoutScreen(
+          pharmacy: PharmacyCheckoutArgs(
+            storeName: 'Prescription ${widget.prescription.referenceNo}',
+            items: lines.isEmpty
+                ? [
+                    PharmacyCheckoutLine(
+                        name: 'Prescription ${widget.prescription.referenceNo}',
+                        qty: 1,
+                        cents: subtotal)
+                  ]
+                : lines,
+            subtotalCents: subtotal,
+            deliveryCents: delivery,
+            serviceCents: service,
+            // Distance-based delivery + food service fee for the chosen address.
+            recomputeFees: (lat, lng) async {
+              final fq = await svc.quoteFeeQuote(
+                  quoteId: q.id, deliveryLat: lat, deliveryLng: lng);
+              return (
+                deliveryCents: fq.deliveryCents,
+                serviceCents: fq.serviceFeeCents
+              );
+            },
+            onPay: (sel) async {
+              // Accept first so the server prices the order authoritatively
+              // (distance delivery + service), then charge exactly that total.
+              final order = await svc.acceptQuote(
+                q.id,
+                deliveryAddress: sel.deliveryAddress,
+                deliveryLat: sel.lat,
+                deliveryLng: sel.lng,
+                scheduledFor: sel.scheduledFor,
+              );
+              if (sel.paymentMethod == 'stripe') {
+                final pmId = sel.card?.stripePaymentMethodId;
+                if (pmId == null || pmId.isEmpty) return false;
+                await ref.read(paymentServiceProvider).payOrderWithSavedCardCvc(
+                      orderId: 'pharmacy_${order.id}',
+                      jmdAmount: order.totalCents / 100.0,
+                      paymentMethodId: pmId,
+                      type: 'pharmacy',
+                    );
+              }
+              await svc.paySandbox(order.id);
+              placed = order;
+              ref.invalidate(myPharmacyOrdersProvider);
+              ref.invalidate(myPrescriptionsProvider);
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+
+    if (paid == true && mounted) {
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => PharmacyOrderSuccessScreen(
+            referenceNo: placed?.referenceNo ?? widget.prescription.referenceNo,
+            totalCents: placed?.totalCents ?? 0,
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _moneyRow(String label, int cents, {bool bold = false, Color? color}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(children: [
+        Expanded(
+          child: Text(label,
+              style: TextStyle(
+                  fontWeight: bold ? FontWeight.w900 : FontWeight.w500,
+                  color: color ?? (bold ? Pharm.ink : Pharm.muted),
+                  fontSize: bold ? 16 : 13.5)),
+        ),
+        Text(pharmacyMoney(cents),
+            style: TextStyle(
+                fontWeight: bold ? FontWeight.w900 : FontWeight.w700,
+                color: color ?? Pharm.ink,
+                fontSize: bold ? 16 : 13.5)),
+      ]),
+    );
   }
 
   @override
@@ -596,7 +739,7 @@ class _ApprovePayScreenState extends ConsumerState<ApprovePayScreen> {
         elevation: 0,
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         foregroundColor: Theme.of(context).colorScheme.onSurface,
-        title: Text('Checkout',
+        title: Text('Approve price',
             style: TextStyle(
                 fontWeight: FontWeight.w800,
                 color: Theme.of(context).colorScheme.onSurface)),
@@ -608,430 +751,139 @@ class _ApprovePayScreenState extends ConsumerState<ApprovePayScreen> {
           error: (e, _) => _Error('$e'),
           data: (q) {
             if (q == null) {
-              return const _Empty('No open price', 'This prescription has no price to approve.');
+              return const _Empty(
+                  'No open price', 'This prescription has no price to approve.');
             }
-            final expired = q.expiresAt != null && q.expiresAt!.isBefore(DateTime.now());
-            final canPay = !_busy && !expired && _agree && _addressConfirmed;
-            return Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                    children: [
-                      _pharmacistBanner(),
+            final expired =
+                q.expiresAt != null && q.expiresAt!.isBefore(DateTime.now());
+            return Column(children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Text('A pharmacist priced your prescription',
+                        style: Pharm.h2),
+                    const SizedBox(height: 6),
+                    const Text(
+                        'Review the price below, then continue to checkout to '
+                        'choose delivery and pay.',
+                        style: TextStyle(color: Pharm.muted, height: 1.35)),
+                    const SizedBox(height: 16),
+                    PharmCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(widget.prescription.referenceNo,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  color: Pharm.ink,
+                                  fontSize: 16)),
+                          const SizedBox(height: 10),
+                          for (final it in q.items)
+                            _moneyRow(
+                                '${it.medicationName}'
+                                '${it.strength != null && it.strength!.isNotEmpty ? ' ${it.strength}' : ''}'
+                                '${it.qty > 1 ? '  \u00d7${it.qty}' : ''}',
+                                it.lineCents),
+                          const Divider(height: 18),
+                          if (q.insuranceCents > 0)
+                            _moneyRow('Insurance', -q.insuranceCents,
+                                color: Pharm.green),
+                          if (q.nhfCents > 0)
+                            _moneyRow('NHF', -q.nhfCents, color: Pharm.green),
+                          // Delivery (distance-based) + service (food formula)
+                          // for the selected address — matches checkout.
+                          FutureBuilder<
+                              ({
+                                int subtotalCents,
+                                int deliveryCents,
+                                int serviceFeeCents,
+                                int totalCents
+                              })>(
+                            future: ref.read(pharmacyServiceProvider).quoteFeeQuote(
+                                  quoteId: q.id,
+                                  deliveryLat:
+                                      ref.read(selectedAddressProvider)?.latitude,
+                                  deliveryLng:
+                                      ref.read(selectedAddressProvider)?.longitude,
+                                ),
+                            builder: (context, snap) {
+                              final d = snap.data?.deliveryCents ?? q.deliveryCents;
+                              final s =
+                                  snap.data?.serviceFeeCents ?? q.serviceFeeCents;
+                              final t = snap.data?.totalCents ?? q.totalCents;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _moneyRow('Delivery', d),
+                                  _moneyRow('Service fee', s),
+                                  const Divider(height: 18),
+                                  _moneyRow('Total', t, bold: true),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (expired) ...[
                       const SizedBox(height: 12),
-                      _addressSection(),
-                      const SizedBox(height: 12),
-                      _deliveryTimeSection(),
-                      const SizedBox(height: 12),
-                      _paymentSection(),
-                      const SizedBox(height: 12),
-                      _prescriptionSection(q),
-                      const SizedBox(height: 12),
-                      _instructionsSection(),
-                      if (expired) ...[
-                        const SizedBox(height: 12),
-                        _section(
-                          'Price expired',
-                          Icons.schedule_rounded,
-                          const Text('This price has expired — request a new one.',
-                              style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFDC2626).withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color: const Color(0xFFDC2626)
+                                  .withValues(alpha: 0.3)),
                         ),
-                      ],
-                      const SizedBox(height: 16),
-                      Center(
-                        child: TextButton(
-                          onPressed: _busy ? null : () => _decline(q),
-                          child: const Text('Decline, no charge',
-                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                        ),
+                        child: const Text(
+                            'This price has expired. Ask the pharmacy to re-issue it.',
+                            style: TextStyle(
+                                color: Color(0xFFDC2626),
+                                fontWeight: FontWeight.w600)),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-                _agreeRow(),
-                _payBar(q, canPay),
-              ],
-            );
+              ),
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Row(children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _busy ? null : () => _decline(q),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          side: const BorderSide(color: Pharm.field),
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                        ),
+                        child: const Text('Decline',
+                            style: TextStyle(
+                                color: Pharm.muted,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: PharmPrimaryButton(
+                        label: 'Approve & checkout',
+                        busy: _busy,
+                        onPressed: (_busy || expired)
+                            ? null
+                            : () => _openCheckout(q),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ]);
           },
         ),
-      ),
-    );
-  }
-
-  // ── section shell (mirrors food checkout _Section) ─────────────────────────
-  Widget _section(String title, IconData icon, Widget child) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: theme.colorScheme.outlineVariant, width: 0.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Icon(icon, size: 16, color: AppTheme.primaryColor),
-            const SizedBox(width: 6),
-            Text(title,
-                style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                    color: theme.colorScheme.onSurface)),
-          ]),
-          const SizedBox(height: 10),
-          child,
-        ],
-      ),
-    );
-  }
-
-  Widget _pharmacistBanner() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE6F4EC),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF9FD2B4), width: 0.6),
-      ),
-      child: Row(children: [
-        const Icon(Icons.verified_rounded, color: Color(0xFF0F8A4F), size: 20),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            'Checked by a ${widget.prescription.pharmacyName ?? 'registered'} pharmacist',
-            style: const TextStyle(
-                fontWeight: FontWeight.w700, color: Color(0xFF0B5E37), fontSize: 13.5),
-          ),
-        ),
-      ]),
-    );
-  }
-
-  Widget _addressSection() {
-    final userId = ref.watch(currentUserIdProvider);
-    final addrsAsync =
-        userId == null ? null : ref.watch(userAddressesProvider(userId));
-    final selected = ref.watch(selectedAddressProvider);
-    final addrs = addrsAsync?.valueOrNull ?? const <UserAddress>[];
-    return _section(
-      'Delivery Address',
-      Icons.location_on_rounded,
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (addrs.length > 1)
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final a in addrs)
-                  _AddrChip(
-                    label: a.label.isEmpty ? 'Address' : a.label,
-                    selected: selected?.id == a.id,
-                    onTap: () => ref
-                        .read(selectedAddressIdProvider.notifier)
-                        .select(a.id),
-                  ),
-              ],
-            ),
-          if (addrs.length > 1) const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                  color: Theme.of(context).colorScheme.outlineVariant, width: 0.6),
-            ),
-            child: Row(children: [
-              const Icon(Icons.location_on_rounded, color: Colors.redAccent, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  selected?.address.trim().isNotEmpty == true
-                      ? selected!.address.trim()
-                      : 'Add a delivery address in your account',
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
-                ),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 10),
-          InkWell(
-            borderRadius: BorderRadius.circular(24),
-            onTap: selected == null
-                ? null
-                : () => setState(() => _addressConfirmed = !_addressConfirmed),
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: _addressConfirmed ? const Color(0xFFD9F0E3) : const Color(0xFFF1F1F3),
-                borderRadius: BorderRadius.circular(24),
-              ),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(
-                  _addressConfirmed
-                      ? Icons.check_circle_rounded
-                      : Icons.radio_button_unchecked_rounded,
-                  size: 18,
-                  color: _addressConfirmed ? const Color(0xFF0F8A4F) : Colors.grey,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  _addressConfirmed ? 'Address confirmed — tap to change' : 'Confirm delivery address',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: _addressConfirmed ? const Color(0xFF0B5E37) : Colors.black87),
-                ),
-              ]),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _deliveryTimeSection() {
-    return _section(
-      'Delivery Time',
-      Icons.schedule_rounded,
-      Row(children: [
-        Expanded(child: _timeBox('ASAP', 'Once packed & sealed', !_scheduled, () => setState(() => _scheduled = false))),
-        const SizedBox(width: 10),
-        Expanded(child: _timeBox('Schedule', 'Pick a time', _scheduled, () => setState(() => _scheduled = true))),
-      ]),
-    );
-  }
-
-  Widget _timeBox(String title, String sub, bool selected, VoidCallback onTap) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-              color: selected ? AppTheme.primaryColor : Theme.of(context).colorScheme.outlineVariant,
-              width: selected ? 1.4 : 0.6),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title,
-              style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: selected ? AppTheme.primaryColor : Colors.black87)),
-          const SizedBox(height: 2),
-          Text(sub, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-        ]),
-      ),
-    );
-  }
-
-  Widget _paymentSection() {
-    final walletAsync = ref.watch(walletBalanceStreamProvider);
-    final bal = walletAsync.valueOrNull?.balance ?? 0;
-    return _section(
-      'Payment Method',
-      Icons.payment_rounded,
-      Column(children: [
-        _payMethod(1, Icons.account_balance_wallet_rounded, 'Wallet',
-            'Balance: ${AppConstants.currencySymbol}${bal.toStringAsFixed(2)}'),
-        const SizedBox(height: 8),
-        _payMethod(0, Icons.credit_card_rounded, 'Credit / Debit Card', 'Visa, Mastercard, and more'),
-      ]),
-    );
-  }
-
-  Widget _prescriptionSection(Quote q) {
-    return _section(
-      'Your prescription',
-      Icons.medication_rounded,
-      Column(children: [
-        for (var i = 0; i < q.items.length; i++) ...[
-          if (i > 0) const Divider(height: 20),
-          _itemRow(q.items[i]),
-        ],
-        const Divider(height: 24),
-        _line('Subtotal', q.medicationCents),
-        if (q.insuranceCents > 0) _line('Insurance', -q.insuranceCents, green: true),
-        if (q.nhfCents > 0) _line('NHF / health card', -q.nhfCents, green: true),
-        _line('Delivery', q.deliveryCents),
-        _line('Service Fee', q.serviceFeeCents),
-        if (q.taxCents > 0) _line('Tax', q.taxCents),
-        const Divider(height: 20),
-        _line('Total', q.totalCents, bold: true),
-      ]),
-    );
-  }
-
-  Widget _instructionsSection() {
-    return _section(
-      'Special Instructions',
-      Icons.notes_rounded,
-      TextField(
-        controller: _notesCtrl,
-        maxLines: 2,
-        decoration: InputDecoration(
-          hintText: 'Leave at gate, call on arrival…',
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        ),
-      ),
-    );
-  }
-
-  Widget _agreeRow() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(children: [
-        Checkbox(
-          value: _agree,
-          onChanged: (v) => setState(() => _agree = v ?? false),
-        ),
-        const Expanded(
-          child: Text('I agree to the HotBite terms and conditions',
-              style: TextStyle(fontSize: 14)),
-        ),
-      ]),
-    );
-  }
-
-  Widget _payBar(Quote q, bool canPay) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-      child: SizedBox(
-        width: double.infinity,
-        height: 54,
-        child: ElevatedButton(
-          onPressed: canPay ? () => _approveAndPay(q) : null,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppTheme.primaryColor,
-            disabledBackgroundColor: const Color(0xFFD9D9DD),
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-          child: _busy
-              ? const SizedBox(
-                  width: 22, height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
-              : Text('Pay Now — ${pharmacyMoney(q.totalCents)}',
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-        ),
-      ),
-    );
-  }
-
-  Widget _itemRow(QuoteItem it) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text([it.medicationName, if (it.strength != null) it.strength].join(' '),
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 2),
-              Text(
-                '${it.qty}${it.dosageForm != null ? ' ${it.dosageForm}' : ''}'
-                '${it.available ? '' : ' · currently unavailable'}',
-                style: const TextStyle(fontSize: 12.5, color: Colors.grey),
-              ),
-            ],
-          ),
-        ),
-        Text(pharmacyMoney(it.lineCents),
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-      ],
-    );
-  }
-
-  Widget _line(String k, int cents, {bool bold = false, bool green = false}) {
-    final color = green ? const Color(0xFF0F8A4F) : (bold ? Colors.black : Colors.black87);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(k,
-              style: TextStyle(
-                  fontSize: bold ? 18 : 14,
-                  fontWeight: bold ? FontWeight.w900 : FontWeight.w500,
-                  color: color)),
-          Text('${cents < 0 ? '– ' : ''}${pharmacyMoney(cents.abs())}',
-              style: TextStyle(
-                  fontSize: bold ? 18 : 14,
-                  fontWeight: bold ? FontWeight.w900 : FontWeight.w700,
-                  color: color)),
-        ],
-      ),
-    );
-  }
-
-  Widget _payMethod(int value, IconData icon, String title, String sub) {
-    final selected = _method == value;
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: () => setState(() => _method = value),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-              color: selected ? AppTheme.primaryColor : Theme.of(context).colorScheme.outlineVariant,
-              width: selected ? 1.4 : 0.6),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: AppTheme.primaryColor, size: 22),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                  Text(sub, style: const TextStyle(fontSize: 12.5, color: Colors.grey)),
-                ],
-              ),
-            ),
-            Icon(
-              selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-              color: selected ? AppTheme.primaryColor : Colors.grey,
-              size: 22,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ── address chip (checkout, mirrors food checkout) ───────────────────────────
-class _AddrChip extends StatelessWidget {
-  const _AddrChip({required this.label, required this.selected, required this.onTap});
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(20),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? AppTheme.primaryColor : const Color(0xFFEDEDF0),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(label,
-            style: TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-                color: selected ? Colors.white : Colors.black87)),
       ),
     );
   }

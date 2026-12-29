@@ -11,6 +11,7 @@ import '../../../utils/app_theme.dart';
 import '../../../utils/friendly_error.dart';
 import '../../../core/utils/responsive.dart';
 import '../../../widgets/common/full_screen_image.dart';
+import '../../../widgets/common/smart_home_widgets.dart' show appClosureProvider;
 import '../../../widgets/grocery/grocery_cart_dialogs.dart';
 import 'package:food_driver/config/app_constants.dart';
 
@@ -35,6 +36,12 @@ class _GroceryStoreDetailScreenState
   /// is_open flag. So resolve the authoritative store record by id and use its
   /// schedule-aware status; fall back to the passed store only while it loads.
   bool get _storeIsOpen {
+    // A platform-wide "closed today" (admin App Closure) overrides store hours.
+    final appClosedToday = ref.watch(appClosureProvider).maybeWhen(
+          data: (c) => c['closed_today'] == true,
+          orElse: () => false,
+        );
+    if (appClosedToday) return false;
     final authoritative =
         ref.watch(restaurantByIdProvider(widget.store.id)).valueOrNull;
     return (authoritative ?? widget.store).isCurrentlyOpen;

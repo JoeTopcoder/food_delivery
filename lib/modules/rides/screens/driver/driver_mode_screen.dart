@@ -11,6 +11,10 @@ import 'package:food_driver/modules/rides/models/index.dart';
 import 'package:food_driver/modules/rides/providers/ride_providers.dart';
 import 'package:food_driver/providers/auth_user/auth_provider.dart';
 import 'package:food_driver/config/supabase_config.dart';
+import 'package:food_driver/modules/rides/utils/ride_alert_sound.dart';
+
+// A driver never sees more than this many incoming ride requests at once.
+const _kMaxVisibleRideRequests = 4;
 
 // ---------------------------------------------------------------------------
 // Driver Ride Sharing Screen — simplified: toggle + earnings + rides
@@ -411,7 +415,12 @@ class _DriverModeScreenState extends ConsumerState<DriverModeScreen>
             o.ride?.scheduledFor != null ||
             o.request.expiresAt.isAfter(now))
         .where((o) => !_declinedUntil.containsKey(o.request.id))
+        .take(_kMaxVisibleRideRequests) // never show more than 4 at once
         .toList();
+
+    // Loud alert the moment a request we haven't shown before appears.
+    final hasNew = fresh.any((o) => !_shownPopupIds.contains(o.request.id));
+    if (hasNew) RideAlertSound.play();
 
     setState(() => _pendingRequests = fresh);
 
@@ -537,14 +546,27 @@ class _DriverModeScreenState extends ConsumerState<DriverModeScreen>
   void _handleDecline(DriverRideOffer offer) {
     final reqId = offer.request.id;
     if (_processingIds.contains(reqId)) return;
-    // Soft-decline: hide the offer for 5 minutes, then let it resurface
-    // automatically. We don't call the reject endpoint so the ride stays
-    // available and re-appears after the cooldown without backend changes.
+    // Hard-decline: tell the backend immediately so the request leaves this
+    // driver's queue AND — if the driver had already offered — the customer's
+    // "Choose Your Driver" list drops this driver in real time, so they can
+    // never select a driver who has backed out.
     setState(() {
-      _declinedUntil[reqId] =
-          DateTime.now().add(const Duration(minutes: 5));
+      _processingIds.add(reqId);
+      _declinedUntil[reqId] = DateTime.now().add(const Duration(minutes: 5));
       _pendingRequests.removeWhere((o) => o.request.id == reqId);
     });
+    () async {
+      try {
+        await ref.read(rideServiceProvider).respondToDriverRideRequest(
+              rideDriverRequestId: reqId,
+              accept: false,
+            );
+      } catch (_) {
+        // Best-effort; it's already hidden locally for the cooldown window.
+      } finally {
+        if (mounted) setState(() => _processingIds.remove(reqId));
+      }
+    }();
   }
 
   // ------------------------------------------------------------------
@@ -573,6 +595,11 @@ class _DriverModeScreenState extends ConsumerState<DriverModeScreen>
           ),
           centerTitle: true,
           actions: [
+            IconButton(
+              tooltip: 'Bidding rides',
+              onPressed: () => Navigator.of(context).pushNamed('/rides/driver/bidding'),
+              icon: const Icon(Icons.local_offer_outlined, color: Colors.white),
+            ),
             IconButton(
               tooltip: 'My Schedule',
               onPressed: _driverId != null

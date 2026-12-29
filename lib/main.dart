@@ -229,12 +229,16 @@ import 'modules/laundry/screens/provider/laundry_provider_onboarding_screen.dart
 import 'modules/laundry/screens/admin/admin_laundry_screen.dart';
 import 'modules/car_services/models/index.dart' show CarServiceBooking;
 // Rides module
-import 'modules/rides/screens/customer/ride_home_screen.dart';
-import 'modules/rides/screens/customer/ride_booking_screen.dart';
+import 'modules/rides/screens/customer/rides_booking_home.dart';
 import 'modules/rides/screens/customer/searching_driver_screen.dart';
 import 'modules/rides/screens/customer/active_ride_screen.dart';
 import 'modules/rides/screens/customer/ride_history_screen.dart';
+import 'modules/rides/screens/customer/passenger_bidding_screens.dart';
+import 'modules/rides/screens/customer/ride_safety.dart';
+import 'modules/rides/screens/customer/ride_rating_screen.dart';
 import 'modules/rides/screens/driver/driver_mode_screen.dart';
+import 'modules/rides/screens/driver/driver_bidding_screen.dart';
+import 'modules/rides/screens/driver/driver_trip_screen.dart';
 import 'modules/rides/screens/driver/active_ride_driver_screen.dart';
 import 'modules/rides/screens/driver/driver_ride_history_screen.dart';
 import 'modules/rides/screens/driver/driver_schedule_screen.dart';
@@ -2124,6 +2128,13 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                   child: AdminRidesScreen(initialTab: 2),
                 ),
               );
+            case '/admin-rides/launch':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['admin'],
+                  child: AdminRidesScreen(initialTab: 4),
+                ),
+              );
             case '/admin-packages':
               return MaterialPageRoute(
                 builder: (context) => const RoleGuard(
@@ -2160,7 +2171,7 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
               return MaterialPageRoute(
                 builder: (context) => const RoleGuard(
                   allowedRoles: ['user'],
-                  child: RideHomeScreen(),
+                  child: RidesBookingHome(),
                 ),
               );
             case '/rides/booking':
@@ -2172,11 +2183,63 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
               return MaterialPageRoute(
                 builder: (context) => RoleGuard(
                   allowedRoles: const ['user'],
-                  child: RideBookingScreen(
+                  child: RidesBookingHome(
                     prefillDropoffAirportCode:
                         rideArgs['dropoffAirportCode'] as String?,
                     prefillScheduledFor: rideArgs['scheduledFor'] as DateTime?,
                   ),
+                ),
+              );
+            case '/rides/offer':
+              final oa = settings.arguments as Map<String, dynamic>? ?? const {};
+              return MaterialPageRoute(
+                builder: (context) => RoleGuard(
+                  allowedRoles: const ['user'],
+                  child: RideOfferScreen(
+                    pickupLat: (oa['pickupLat'] as num).toDouble(),
+                    pickupLng: (oa['pickupLng'] as num).toDouble(),
+                    destLat: (oa['destLat'] as num).toDouble(),
+                    destLng: (oa['destLng'] as num).toDouble(),
+                    pickupAddress: oa['pickupAddress'] as String? ?? 'Pickup',
+                    destAddress: oa['destAddress'] as String? ?? 'Destination',
+                    areaId: oa['areaId'] as String? ?? 'kingston',
+                    rideType: oa['rideType'] as String? ?? 'city',
+                    paymentMethod: oa['paymentMethod'] as String? ?? 'cash',
+                  ),
+                ),
+              );
+            case '/rides/offers':
+              final fa = settings.arguments as Map<String, dynamic>? ?? const {};
+              return MaterialPageRoute(
+                builder: (context) => RoleGuard(
+                  allowedRoles: const ['user'],
+                  child: RideOffersScreen(
+                    rideId: fa['rideId'] as String? ?? '',
+                    paymentMethod: fa['paymentMethod'] as String? ?? 'cash',
+                  ),
+                ),
+              );
+            case '/rides/trip':
+              final pa = settings.arguments as Map<String, dynamic>? ?? const {};
+              return MaterialPageRoute(
+                builder: (context) => RoleGuard(
+                  allowedRoles: const ['user'],
+                  child: PassengerTripScreen(rideId: pa['rideId'] as String? ?? ''),
+                ),
+              );
+            case '/rides/trusted-contacts':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['user'],
+                  child: TrustedContactsScreen(),
+                ),
+              );
+            case '/rides/rate':
+              final rrId = settings.arguments as String? ?? '';
+              return MaterialPageRoute(
+                builder: (context) => RoleGuard(
+                  allowedRoles: const ['user'],
+                  child: RideRatingScreen(rideId: rrId),
                 ),
               );
             case '/rides/searching':
@@ -2210,6 +2273,22 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
                 builder: (context) => const RoleGuard(
                   allowedRoles: ['driver'],
                   child: DriverModeScreen(),
+                ),
+              );
+            case '/rides/driver/bidding':
+              return MaterialPageRoute(
+                builder: (context) => const RoleGuard(
+                  allowedRoles: ['driver'],
+                  child: DriverBiddingScreen(),
+                ),
+              );
+            case '/rides/driver/trip':
+              final tArgs = settings.arguments as Map<String, dynamic>?;
+              final tRideId = tArgs?['rideId'] as String? ?? '';
+              return MaterialPageRoute(
+                builder: (context) => RoleGuard(
+                  allowedRoles: const ['driver'],
+                  child: DriverTripScreen(rideId: tRideId),
                 ),
               );
             case '/rides/driver/active':

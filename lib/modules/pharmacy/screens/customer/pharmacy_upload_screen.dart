@@ -1,13 +1,17 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
+import '../../../../providers/auth_user/auth_provider.dart';
 import '../../../../utils/app_feedback_widgets.dart';
 import '../../../../utils/friendly_error.dart';
 import '../../models/pharmacy_models.dart';
 import '../../providers/pharmacy_providers.dart';
 import '../../services/pharmacy_service.dart';
+import '../../services/prescription_ocr_service.dart';
 import 'pharmacy_ui.dart';
 
 /// Prescription upload — a two-step flow matching the HotBite Pharmacy design:
@@ -30,6 +34,7 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
   int _step = 0; // 0 = photos, 1 = patient + consent
   final List<_Page> _pages = [];
   bool _forSelf = true;
+  String? _insuranceId; // chosen saved health card (null = none)
 
   final _name = TextEditingController();
   final _phone = TextEditingController();
@@ -42,6 +47,9 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
   bool _busy = false;
 
   final _picker = ImagePicker();
+  final _ocr = PrescriptionOcrService();
+  bool _ocrBusy = false;
+  bool _ocrTried = false;
   PharmacyService get _svc => ref.read(pharmacyServiceProvider);
 
   Pharmacy? get _pharmacy =>
@@ -49,6 +57,59 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
       (ref.read(livePharmaciesProvider).valueOrNull?.isNotEmpty == true
           ? ref.read(livePharmaciesProvider).value!.first
           : null);
+
+  @override
+  void initState() {
+    super.initState();
+    // Auto-fill the patient name + phone from the signed-in account when the
+    // prescription is for the customer themselves. Only fills empty fields so a
+    // manual edit is never overwritten. (Setting controller.text updates the
+    // field without setState — the TextField listens to its controller.)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _prefillFromAccount();
+      _restoreLostImage();
+    });
+  }
+
+  /// On some Android devices the OS destroys this activity while the camera is
+  /// open (low memory). When it is recreated the `pickImage` future never
+  /// resolves and the captured photo is "lost". image_picker stashes it so we
+  /// can recover it here on resume and add it as a page, instead of the shot
+  /// being dropped (which looked like the app "relaunching" and losing the photo).
+  Future<void> _restoreLostImage() async {
+    try {
+      final lost = await _picker.retrieveLostData();
+      if (lost.isEmpty || lost.file == null) return;
+      if (!mounted) return;
+      setState(() => _pages.add(_Page(file: File(lost.file!.path))));
+      unawaited(_suggestNameFromPhoto(lost.file!.path));
+    } catch (_) {/* nothing to recover */}
+  }
+
+  void _prefillFromAccount() {
+    if (!_forSelf || !mounted) return;
+    final user = ref.read(currentUserProvider);
+    if (user == null) return;
+    if (_name.text.trim().isEmpty && (user.name ?? '').trim().isNotEmpty) {
+      _name.text = user.name!.trim();
+    }
+    if (_phone.text.trim().isEmpty && (user.phone ?? '').trim().isNotEmpty) {
+      _phone.text = user.phone!.trim();
+    }
+  }
+
+  void _setForSelf(bool value) {
+    setState(() => _forSelf = value);
+    if (value) {
+      _prefillFromAccount();
+    } else {
+      // Switching to a dependent: clear the account-prefilled name/phone so the
+      // carer enters the dependent's own details (don't wipe manual edits).
+      final user = ref.read(currentUserProvider);
+      if (_name.text.trim() == (user?.name ?? '').trim()) _name.clear();
+      if (_phone.text.trim() == (user?.phone ?? '').trim()) _phone.clear();
+    }
+  }
 
   @override
   void dispose() {
@@ -99,12 +160,56 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
   }
 
   Future<void> _pickImage(ImageSource source) async {
+    // The app declares android.permission.CAMERA (for barcode scanning), so on
+    // Android image_picker requires it to be GRANTED at runtime before the
+    // camera will open — otherwise "Take a photo" silently fails. Request it.
+    if (source == ImageSource.camera) {
+      final status = await Permission.camera.request();
+      if (!status.isGranted) {
+        if (!mounted) return;
+        if (status.isPermanentlyDenied) {
+          AppSnackbar.error(context,
+              'Camera access is turned off. Enable it in Settings, or choose a photo from your gallery.');
+          await openAppSettings();
+        } else {
+          AppSnackbar.info(context,
+              'Camera permission is needed to take a photo. You can choose one from your gallery instead.');
+        }
+        return;
+      }
+    }
     try {
-      final x = await _picker.pickImage(source: source, imageQuality: 85, maxWidth: 2200);
+      final x = await _picker.pickImage(
+          source: source, imageQuality: 80, maxWidth: 1600);
       if (x == null) return;
       setState(() => _pages.add(_Page(file: File(x.path))));
+      // Read the patient name off the photo (on-device OCR) and suggest it.
+      unawaited(_suggestNameFromPhoto(x.path));
     } catch (e) {
       if (mounted) AppSnackbar.error(context, friendlyError(e));
+    }
+  }
+
+  /// On-device OCR of the first captured photo → suggests the patient name.
+  /// Fills the name field only when it's still empty (never overwrites a value
+  /// the customer or their account already provided); runs once, non-blocking,
+  /// and stays silent on failure so it can never hold up the flow.
+  Future<void> _suggestNameFromPhoto(String imagePath) async {
+    if (_ocrTried || _name.text.trim().isNotEmpty) return;
+    _ocrTried = true;
+    setState(() => _ocrBusy = true);
+    try {
+      final name = await _ocr.extractPatientName(imagePath);
+      if (!mounted) return;
+      if (name != null && _name.text.trim().isEmpty) {
+        _name.text = name;
+        AppSnackbar.info(
+            context, 'We read the patient name from the photo — please check it is correct.');
+      }
+    } catch (_) {
+      // Best-effort only.
+    } finally {
+      if (mounted) setState(() => _ocrBusy = false);
     }
   }
 
@@ -173,7 +278,13 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
     Prescription? draft;
     try {
       final patient = await _resolvePatient();
-      draft = await _svc.createDraft(patientId: patient.id, pharmacyId: pharmacy.id);
+      draft = await _svc.createDraft(
+        patientId: patient.id,
+        pharmacyId: pharmacy.id,
+        allergies: _allergies.text,
+        currentMedications: _otherMeds.text,
+        insuranceId: _insuranceId,
+      );
       var pageNo = 1;
       for (final p in _pages) {
         await _svc.uploadDocument(
@@ -335,6 +446,20 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
             ),
           ],
         ),
+        if (_ocrBusy) ...[
+          const SizedBox(height: 10),
+          Row(
+            children: const [
+              SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Pharm.green)),
+              SizedBox(width: 8),
+              Text('Reading the patient name from the photo…',
+                  style: TextStyle(color: Pharm.muted, fontWeight: FontWeight.w700)),
+            ],
+          ),
+        ],
         if (_pages.length > 1) ...[
           const SizedBox(height: 10),
           Text('${_pages.length} pages added',
@@ -396,11 +521,11 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
       children: [
         Row(
           children: [
-            Expanded(child: _toggle('Me', _forSelf, () => setState(() => _forSelf = true))),
+            Expanded(child: _toggle('Me', _forSelf, () => _setForSelf(true))),
             const SizedBox(width: 12),
             Expanded(
                 child: _toggle('Someone I care for', !_forSelf,
-                    () => setState(() => _forSelf = false))),
+                    () => _setForSelf(false))),
           ],
         ),
         const SizedBox(height: 18),
@@ -420,6 +545,8 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
         _field('Allergies', _allergies, hint: 'e.g. Penicillin, or None'),
         const SizedBox(height: 16),
         _field('Other medicines being taken', _otherMeds, hint: 'or None'),
+        const SizedBox(height: 16),
+        _healthCardPicker(),
         const SizedBox(height: 18),
         PharmCard(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -447,6 +574,92 @@ class _PharmacyUploadScreenState extends ConsumerState<PharmacyUploadScreen> {
               style: Pharm.sub),
         ),
       ],
+    );
+  }
+
+  /// Optional health-card selector on the "Who is it for?" step. Lets the
+  /// customer attach a saved card so the pharmacist sees the benefit details.
+  Widget _healthCardPicker() {
+    final mine = ref.watch(myInsuranceProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(left: 4, bottom: 6),
+          child: Text('Health card (optional)',
+              style: TextStyle(fontWeight: FontWeight.w800, color: Pharm.ink)),
+        ),
+        mine.when(
+          loading: () => const PharmCard(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text('Loading your cards…', style: Pharm.sub),
+            ),
+          ),
+          error: (e, _) => const PharmCard(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text('Could not load your health cards.', style: Pharm.sub),
+            ),
+          ),
+          data: (list) {
+            if (list.isEmpty) {
+              return const PharmCard(
+                child: Padding(
+                  padding: EdgeInsets.all(14),
+                  child: Text(
+                    'No saved health cards. Add one under Insurance & Benefits '
+                    'to use it here.',
+                    style: Pharm.sub,
+                  ),
+                ),
+              );
+            }
+            return PharmCard(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Column(
+                children: [
+                  _insOption(null, 'Don\'t use a health card'),
+                  for (final r in list)
+                    _insOption(
+                      r['id'].toString(),
+                      _insLabel(r),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  String _insLabel(Map<String, dynamic> r) {
+    final provider =
+        (r['pharmacy_insurance_providers'] as Map?)?['name']?.toString() ??
+            'Provider';
+    final member = (r['member_no'] ?? '').toString();
+    return member.isEmpty ? provider : '$provider · $member';
+  }
+
+  Widget _insOption(String? id, String label) {
+    final selected = _insuranceId == id;
+    return InkWell(
+      onTap: () => setState(() => _insuranceId = id),
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        child: Row(
+          children: [
+            Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                color: selected ? Pharm.green : Pharm.muted, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+                child: Text(label,
+                    style: const TextStyle(color: Pharm.ink, fontSize: 14))),
+          ],
+        ),
+      ),
     );
   }
 

@@ -222,6 +222,7 @@ class RestaurantService {
           .select(_kRestaurantListCols)
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
+          .neq('store_type', 'pharmacy')
           .range(offset, offset + limit! - 1)
           .order('rating', ascending: false);
 
@@ -242,6 +243,7 @@ class RestaurantService {
           .from(AppConstants.tableRestaurants)
           .select(_kRestaurantListCols)
           .neq('store_type', 'grocery')
+          .neq('store_type', 'pharmacy')
           .order('name');
       return (response as List)
           .map((r) => Restaurant.fromJson(Map<String, dynamic>.from(r as Map)))
@@ -266,6 +268,7 @@ class RestaurantService {
           .eq('menus.is_available', true)
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
+          .neq('store_type', 'pharmacy')
           .order('rating', ascending: false);
 
       // Strip the embedded menus array before parsing Restaurant rows.
@@ -292,6 +295,7 @@ class RestaurantService {
           .or('name.ilike.%$safe%,cuisine_type.ilike.%$safe%')
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
+          .neq('store_type', 'pharmacy')
           .limit(50);
 
       final restaurants = _process(response as List);
@@ -362,6 +366,7 @@ class RestaurantService {
           .select()
           .eq('cuisine_type', cuisineType)
           .neq('store_type', 'grocery')
+          .neq('store_type', 'pharmacy')
           .limit(50);
 
       final restaurants = _process(response as List);
@@ -382,6 +387,7 @@ class RestaurantService {
           .select(_kRestaurantListCols)
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
+          .neq('store_type', 'pharmacy')
           .order('rating', ascending: false)
           .limit(limit);
       return _process(response as List);
@@ -396,6 +402,7 @@ class RestaurantService {
           .select(_kRestaurantListCols)
           .eq('is_verified', true)
           .neq('store_type', 'grocery')
+          .neq('store_type', 'pharmacy')
           .order('created_at', ascending: false)
           .limit(limit);
       return _process(response as List);
@@ -409,6 +416,7 @@ class RestaurantService {
           .from(AppConstants.tableRestaurants)
           .select(_kRestaurantListCols)
           .neq('store_type', 'grocery')
+          .neq('store_type', 'pharmacy')
           .or('cuisine_type.ilike.%breakfast%,tags.cs.{breakfast}')
           .limit(limit);
       return _process(response as List);
@@ -422,6 +430,7 @@ class RestaurantService {
           .from(AppConstants.tableRestaurants)
           .select(_kRestaurantListCols)
           .neq('store_type', 'grocery')
+          .neq('store_type', 'pharmacy')
           .gte('rating', 4.0)
           .order('review_count', ascending: false)
           .limit(limit);

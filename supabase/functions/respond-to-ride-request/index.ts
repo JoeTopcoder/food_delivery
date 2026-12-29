@@ -96,14 +96,21 @@ Deno.serve(async (req) => {
       );
     }
 
-    if (driverRequest.status !== "pending") {
+    // A driver may REJECT while the request is still 'pending' OR after they
+    // already offered ('offered') — i.e. withdraw an offer the customer can see.
+    // Accepting still requires a fresh 'pending' request. Either way, once the
+    // customer has confirmed ('accepted') or it's terminal, no change is allowed.
+    const canReject =
+      driverRequest.status === "pending" || driverRequest.status === "offered";
+    if (action === "reject" ? !canReject : driverRequest.status !== "pending") {
       return new Response(
         JSON.stringify({ error: "Request is no longer pending", current_status: driverRequest.status }),
         { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
-    if (new Date(driverRequest.expires_at) < new Date()) {
+    // Expiry only blocks a NEW accept; a driver can always withdraw (reject).
+    if (action === "accept" && new Date(driverRequest.expires_at) < new Date()) {
       return new Response(
         JSON.stringify({ error: "This ride request has expired" }),
         { status: 410, headers: { ...corsHeaders, "Content-Type": "application/json" } }

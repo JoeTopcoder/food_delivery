@@ -1,10 +1,15 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:food_driver/utils/friendly_error.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:food_driver/modules/rides/models/index.dart';
 import 'package:food_driver/modules/rides/providers/ride_providers.dart';
+import 'package:food_driver/widgets/common/app_map_tiles.dart';
 
 // ---------------------------------------------------------------------------
 // Ride Complete Screen — driver summary and completion
@@ -89,7 +94,7 @@ class _RideCompleteScreenState extends ConsumerState<RideCompleteScreen> {
       if (!mounted) return;
       setState(() => _isCompleting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to complete ride: $e')),
+        SnackBar(content: Text('Failed to complete ride: ${friendlyError(e)}')),
       );
     }
   }
@@ -111,7 +116,7 @@ class _RideCompleteScreenState extends ConsumerState<RideCompleteScreen> {
           onPressed: () => Navigator.of(context).pop(),
         ),
         title: Text(
-          'Ride Completed',
+          'Trip in Progress',
           style: TextStyle(
             color: Theme.of(context).colorScheme.onSurface,
             fontSize: 17,
@@ -129,6 +134,9 @@ class _RideCompleteScreenState extends ConsumerState<RideCompleteScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      _buildDropoffMap(),
+                      _buildNavigateButton(),
+                      const SizedBox(height: 20),
                       _buildSummaryCard(),
                       const SizedBox(height: 20),
                       _buildEarningsSection(),
@@ -169,6 +177,143 @@ class _RideCompleteScreenState extends ConsumerState<RideCompleteScreen> {
               child: const Text('Retry'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------
+  // Drop-off map + navigation
+  // ------------------------------------------------------------------
+
+  LatLng? get _dropoff {
+    final r = _ride;
+    if (r == null) return null;
+    return LatLng(r.destinationLat, r.destinationLng);
+  }
+
+  /// Open turn-by-turn navigation to the drop-off in Google Maps or Waze,
+  /// falling back to the Google Maps website.
+  Future<void> _navigateToDropoff() async {
+    final dest = _dropoff;
+    if (dest == null) return;
+    final lat = dest.latitude, lng = dest.longitude;
+    final gm = Uri.parse('google.navigation:q=$lat,$lng&mode=d');
+    try {
+      if (await canLaunchUrl(gm)) {
+        await launchUrl(gm);
+        return;
+      }
+      final waze = Uri.parse('waze://?ll=$lat,$lng&navigate=yes');
+      if (await canLaunchUrl(waze)) {
+        await launchUrl(waze);
+        return;
+      }
+      await launchUrl(
+        Uri.parse(
+            'https://www.google.com/maps/dir/?api=1&destination=$lat,$lng&travelmode=driving'),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open navigation: ${friendlyError(e)}')),
+      );
+    }
+  }
+
+  Widget _buildDropoffMap() {
+    final dest = _dropoff;
+    if (dest == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'DROP-OFF',
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 12,
+            letterSpacing: 0.6,
+          ),
+        ),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            height: 200,
+            child: Stack(
+              children: [
+                FlutterMap(
+                  options: MapOptions(initialCenter: dest, initialZoom: 15.0),
+                  children: [
+                    appMapTileLayer(),
+                    MarkerLayer(markers: [
+                      Marker(
+                        point: dest,
+                        width: 40,
+                        height: 48,
+                        child: const Icon(Icons.location_pin,
+                            color: Color(0xFFEF4444), size: 48),
+                      ),
+                    ]),
+                  ],
+                ),
+                // Tap-anywhere-on-map to launch navigation.
+                Positioned.fill(
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(onTap: _navigateToDropoff),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if ((_ride?.destinationAddress ?? '').isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Icon(Icons.location_on, color: Color(0xFFEF4444), size: 18),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _ride!.destinationAddress,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 12),
+      ],
+    );
+  }
+
+  Widget _buildNavigateButton() {
+    if (_dropoff == null) return const SizedBox.shrink();
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: ElevatedButton.icon(
+        onPressed: _navigateToDropoff,
+        icon: const Icon(Icons.navigation_rounded),
+        label: const Text(
+          'Navigate to drop-off',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: const Color(0xFF2563EB),
+          foregroundColor: Colors.white,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
       ),
     );

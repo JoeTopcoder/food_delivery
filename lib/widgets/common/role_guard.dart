@@ -38,6 +38,8 @@ class _RoleGuardState extends ConsumerState<RoleGuard> {
         return '/car-services/provider';
       case 'laundry_provider':
         return '/laundry/provider-dashboard';
+      case 'pharmacy':
+        return '/pharmacy-dashboard';
       case 'customer':
       default:
         return '/home';

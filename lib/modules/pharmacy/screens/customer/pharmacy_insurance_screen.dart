@@ -1,5 +1,8 @@
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import '../../../../utils/app_feedback_widgets.dart';
 import '../../../../utils/friendly_error.dart';
 import '../../providers/pharmacy_providers.dart';
@@ -88,6 +91,10 @@ class _InsuranceCard extends ConsumerWidget {
             '';
     final patient =
         (record['pharmacy_patient_profiles'] as Map?)?['full_name']?.toString();
+    final frontPath = record['front_image_path']?.toString();
+    final backPath = record['back_image_path']?.toString();
+    final hasImages = (frontPath != null && frontPath.isNotEmpty) ||
+        (backPath != null && backPath.isNotEmpty);
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
@@ -96,17 +103,44 @@ class _InsuranceCard extends ConsumerWidget {
         side: BorderSide(color: Colors.grey.shade200),
       ),
       child: ListTile(
+        onTap: hasImages
+            ? () => _viewCard(context, ref, frontPath, backPath)
+            : null,
         leading: CircleAvatar(
           backgroundColor: _green.withValues(alpha: 0.12),
           child: const Icon(Icons.verified_user_rounded, color: _green),
         ),
         title: Text(provider,
             style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text([
-          if (kind.isNotEmpty) kind.toUpperCase(),
-          'Member: ${record['member_no'] ?? ''}',
-          if (patient != null) 'For: $patient',
-        ].join('  ·  ')),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text([
+              if (kind.isNotEmpty) kind.toUpperCase(),
+              'Member: ${record['member_no'] ?? ''}',
+              if (patient != null) 'For: $patient',
+            ].join('  ·  ')),
+            if (hasImages)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    const Icon(Icons.image_rounded, size: 14, color: _green),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text('Card photos attached — tap to view',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 11.5,
+                              color: _green,
+                              fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
         trailing: IconButton(
           icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
           onPressed: () async {
@@ -143,6 +177,96 @@ class _InsuranceCard extends ConsumerWidget {
       ),
     );
   }
+
+  Future<void> _viewCard(BuildContext context, WidgetRef ref, String? frontPath,
+      String? backPath) async {
+    final svc = ref.read(pharmacyServiceProvider);
+    showDialog(
+      context: context,
+      builder: (_) {
+        final maxH = MediaQuery.of(context).size.height * 0.8;
+        return Dialog(
+          insetPadding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxH),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Health card',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (frontPath != null && frontPath.isNotEmpty)
+                            _SignedImage(
+                                label: 'Front',
+                                future: svc.insuranceImageUrl(frontPath)),
+                          if (backPath != null && backPath.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _SignedImage(
+                                label: 'Back',
+                                future: svc.insuranceImageUrl(backPath)),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Close')),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Loads a private card image from a short-lived signed URL.
+class _SignedImage extends StatelessWidget {
+  const _SignedImage({required this.label, required this.future});
+  final String label;
+  final Future<String> future;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        FutureBuilder<String>(
+          future: future,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const SizedBox(
+                  height: 160,
+                  child: Center(child: CircularProgressIndicator()));
+            }
+            if (!snap.hasData) {
+              return const SizedBox(
+                  height: 160, child: Center(child: Text('Could not load')));
+            }
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.network(snap.data!,
+                  height: 200, fit: BoxFit.contain),
+            );
+          },
+        ),
+      ],
+    );
+  }
 }
 
 class _AddInsuranceSheet extends ConsumerStatefulWidget {
@@ -153,14 +277,64 @@ class _AddInsuranceSheet extends ConsumerStatefulWidget {
 
 class _AddInsuranceSheetState extends ConsumerState<_AddInsuranceSheet> {
   final _member = TextEditingController();
+  final _picker = ImagePicker();
   String? _patientId;
   String? _providerId;
+  File? _front;
+  File? _back;
   bool _busy = false;
 
   @override
   void dispose() {
     _member.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickCard(String side) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_rounded, color: _green),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded, color: _green),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null) return;
+    if (source == ImageSource.camera) {
+      final status = await Permission.camera.request();
+      if (!status.isGranted) {
+        if (!mounted) return;
+        AppSnackbar.info(context,
+            'Camera permission is needed. You can choose a photo from your gallery instead.');
+        return;
+      }
+    }
+    try {
+      final x = await _picker.pickImage(
+          source: source, imageQuality: 85, maxWidth: 2200);
+      if (x == null) return;
+      setState(() {
+        if (side == 'front') {
+          _front = File(x.path);
+        } else {
+          _back = File(x.path);
+        }
+      });
+    } catch (e) {
+      if (mounted) AppSnackbar.error(context, friendlyError(e));
+    }
   }
 
   Future<void> _save() async {
@@ -170,11 +344,26 @@ class _AddInsuranceSheetState extends ConsumerState<_AddInsuranceSheet> {
     }
     setState(() => _busy = true);
     try {
-      await ref.read(pharmacyServiceProvider).addInsurance(
-            patientId: _patientId!,
-            providerId: _providerId!,
-            memberNo: _member.text,
-          );
+      final svc = ref.read(pharmacyServiceProvider);
+      final id = await svc.addInsurance(
+        patientId: _patientId!,
+        providerId: _providerId!,
+        memberNo: _member.text,
+      );
+      String? frontPath;
+      String? backPath;
+      if (_front != null) {
+        frontPath = await svc.uploadInsuranceImage(
+            insuranceId: id, file: _front!, side: 'front');
+      }
+      if (_back != null) {
+        backPath = await svc.uploadInsuranceImage(
+            insuranceId: id, file: _back!, side: 'back');
+      }
+      if (frontPath != null || backPath != null) {
+        await svc.setInsuranceImages(
+            id: id, frontPath: frontPath, backPath: backPath);
+      }
       if (mounted) {
         AppSnackbar.success(context, 'Insurance saved');
         Navigator.pop(context, true);
@@ -265,6 +454,34 @@ class _AddInsuranceSheetState extends ConsumerState<_AddInsuranceSheet> {
                   border: OutlineInputBorder()),
             ),
             const SizedBox(height: 16),
+            const Text('Health card photos (optional)',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text('Front and back help the pharmacy verify your benefits faster.',
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _CardImageTile(
+                    label: 'Front',
+                    file: _front,
+                    onTap: () => _pickCard('front'),
+                    onClear: () => setState(() => _front = null),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _CardImageTile(
+                    label: 'Back',
+                    file: _back,
+                    onTap: () => _pickCard('back'),
+                    onClear: () => setState(() => _back = null),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
@@ -283,6 +500,84 @@ class _AddInsuranceSheetState extends ConsumerState<_AddInsuranceSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A dashed-looking capture tile: shows the picked photo or a "+ add" prompt.
+class _CardImageTile extends StatelessWidget {
+  const _CardImageTile({
+    required this.label,
+    required this.file,
+    required this.onTap,
+    required this.onClear,
+  });
+  final String label;
+  final File? file;
+  final VoidCallback onTap;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        height: 110,
+        decoration: BoxDecoration(
+          color: _green.withValues(alpha: 0.05),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _green.withValues(alpha: 0.4)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: file == null
+            ? Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Icon(Icons.add_a_photo_rounded, color: _green),
+                  const SizedBox(height: 6),
+                  Text(label,
+                      style: const TextStyle(
+                          color: _green, fontWeight: FontWeight.w700)),
+                ],
+              )
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.file(file!, fit: BoxFit.cover),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: InkWell(
+                      onTap: onClear,
+                      child: const CircleAvatar(
+                        radius: 13,
+                        backgroundColor: Colors.black54,
+                        child: Icon(Icons.close,
+                            size: 16, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 6,
+                    bottom: 6,
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(label,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }

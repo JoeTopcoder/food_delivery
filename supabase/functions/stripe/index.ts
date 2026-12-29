@@ -44,6 +44,7 @@ type Loader = () => Promise<{ handle: Handler }>
 // stripe/* to this function. Values are lazy loaders (see note above).
 const ROUTES: Record<string, Loader> = {
   '/payment': () => import('./routes/payment.ts'),
+  '/ride': () => import('./routes/ride.ts'),
   '/connect': () => import('./routes/connect.ts'),
   '/connect/account': () => import('./routes/connect-account.ts'),
   '/connect/onboarding': () => import('./routes/connect-onboarding.ts'),
